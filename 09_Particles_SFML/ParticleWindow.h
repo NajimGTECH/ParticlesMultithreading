@@ -4,9 +4,6 @@
 
 #include <chrono>
 #include <string>
-#include <vector>
-#include <thread>
-#include <mutex>
 
 #include "../Common/SfmlHud.h"
 #include "../Common/TraceRecorder.h"
@@ -36,7 +33,6 @@ private:
 	void Render(const int _autoCaptureFrame);
 	void EndFrame();
 	void ApplyThreading();
-	void ThreadWork(int _autoCaptureFrame);
 
 	const ParticleAppSettings& settings;
 	ParticleSimulation simulation;
@@ -50,9 +46,6 @@ private:
 
 	bool multithreaded = false;
 	int threadCount = 1;
-	std::vector<std::thread> workers{};
-	std::mutex verticesMutex;
-
 	bool paused = false;
 	bool screenshotRequested = false;
 	int frameIndex = 0;

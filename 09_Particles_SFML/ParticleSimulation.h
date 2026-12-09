@@ -1,11 +1,13 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <random>
 #include <string>
 #include <vector>
 
 #include "../Common/SfmlHud.h"
+#include "../Common/ThreadPool.h"
 #include "../Common/UniformGrid.h"
 #include "ContactStats.h"
 #include "ParticleTypes.h"
@@ -88,4 +90,11 @@ private:
 
 	bool multithreaded = false;
 	int threadCount = 1;
+
+	/*
+	* Le pool est créé une seule fois par SetThreading, pas à chaque frame.
+	* En mono : pool à 0 thread, ParallelFor exécute les MÊMES lots sur le thread appelant.
+	*/
+	unique_ptr<ThreadPool> pool = make_unique<ThreadPool>(0);
+	static constexpr int batchSize = 1024; // Fixe : ne dépend pas du nombre de threads (résultat identique)
 };

@@ -45,8 +45,14 @@ void ParticleSimulation::AddParticles(const int _count)
 
 void ParticleSimulation::SetThreading(const bool _multithreaded, const int _threadCount)
 {
+	if (_multithreaded == multithreaded && _threadCount == threadCount)
+	{
+		return; // Rien ne change : on garde les workers existants
+	}
 	multithreaded = _multithreaded;
 	threadCount = _threadCount;
+	pool.reset(); // Joint les anciens workers AVANT d'en créer de nouveaux
+	pool = make_unique<ThreadPool>(multithreaded ? threadCount : 0);
 }
 
 string ParticleSimulation::GetModeLabel() const
@@ -55,7 +61,7 @@ string ParticleSimulation::GetModeLabel() const
 	{
 		return "Mono";
 	}
-	return "Multi, " + to_string(threadCount) + " threads (a coder : tout tourne encore sur 1 thread)";
+	return "Multi, " + to_string(threadCount) + " threads";
 }
 
 void ParticleSimulation::Step(const float _deltaTime, const MouseInput& _mouse, FrameProfile& _profile)
@@ -127,7 +133,21 @@ void ParticleSimulation::Integrate(const float _subDeltaTime, const MouseInput& 
 
 void ParticleSimulation::BuildGrid()
 {
-	grid.Build(static_cast<int>(particles.size()), [this](const int _index) { return particles[_index].position; });
+	/*
+	* Exemple de parallélisation sûre : chaque lot n'écrit que dans SES cases cellOfItem[begin..end[,
+	* et ne lit que particles[begin..end[. Pas de mutex, pas de dépendance entre lots.
+	* Le tri (Sort) reste séquentiel : il dépend de l'ordre de tous les éléments.
+	*/
+	const int _count = static_cast<int>(particles.size());
+	grid.Resize(_count);
+	pool->ParallelFor(_count, batchSize, [this](int, const int _begin, const int _end)
+		{
+			for (int _index = _begin; _index < _end; ++_index)
+			{
+				grid.SetCell(_index, grid.CellIndex(particles[_index].position));
+			}
+		});
+	grid.Sort();
 }
 
 void ParticleSimulation::SolveCollisions()

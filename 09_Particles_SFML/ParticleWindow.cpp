@@ -31,16 +31,6 @@ int ParticleWindow::Run(const int _autoCaptureFrame)
 	Profiler::SetThreadName("Main");
 	frameStart = chrono::steady_clock::now();
 
-	for (int i = 0; i < threadCount; i++)
-	{
-		workers.emplace_back(
-			[this, _autoCaptureFrame]()
-			{
-				ThreadWork(_autoCaptureFrame);
-			}
-		);
-	}
-
 	while (window.isOpen())
 	{
 		HandleEvents();
@@ -48,10 +38,8 @@ int ParticleWindow::Run(const int _autoCaptureFrame)
 		{
 			simulation.Step(settings.deltaTime, ReadMouse(), profile);
 		}
-		for (auto& worker : workers)
-		{
-			worker.join();
-		}
+		renderer.BuildVertices(simulation, vertices, profile);
+		Render(_autoCaptureFrame);
 		EndFrame();
 	}
 
@@ -198,15 +186,4 @@ void ParticleWindow::EndFrame()
 void ParticleWindow::ApplyThreading()
 {
 	simulation.SetThreading(multithreaded, threadCount);
-}
-
-void ParticleWindow::ThreadWork(int _autoCaptureFrame)
-{
-	std::unique_lock<std::mutex> lock(verticesMutex);
-
-	lock.lock();
-	renderer.BuildVertices(simulation, vertices, profile);
-	lock.unlock();
-
-	Render(_autoCaptureFrame);
 }
