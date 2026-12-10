@@ -84,7 +84,12 @@ private:
 	vector<Particle> particles;
 	float lastSubDeltaTime = 1.0f / 480.0f;
 	ContactStats stats;
-	UniformGrid grid; // Taille de cellule = diamètre : deux particules en contact sont dans des cellules voisines
+	UniformGrid grid; 
+
+	// Cohésion : une grille qui ne contient QUE la glu. Élément k de gooGrid = particles[gooIndices[k]] 
+	vector<int> gooIndices;            
+	UniformGrid gooGrid;
+	vector<sf::Vector2f> gooPositions; 
 
 	bool multithreaded = false;
 	int threadCount = 1;
