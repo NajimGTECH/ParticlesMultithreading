@@ -70,6 +70,11 @@ public:
 		return static_cast<int>(particles.size());
 	}
 
+	ThreadPool& GetThreadPool() noexcept
+	{
+		return *pool;
+	}
+
 	uint64_t GetChecksum() const; // Empreinte des particules : deux simulations identiques ont la même
 
 private:

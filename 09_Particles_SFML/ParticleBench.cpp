@@ -30,7 +30,7 @@ int ParticleBench::Run() const
 		{
 			const auto _start = chrono::steady_clock::now();
 			_simulation.Step(settings.deltaTime, MouseInput(), _profile);
-			_renderer.BuildVertices(_simulation, _vertices, _profile);
+			_renderer.BuildVertices(_simulation, _simulation.GetThreadPool(), _vertices, _profile);
 			const double _frameMs = chrono::duration<double, milli>(chrono::steady_clock::now() - _start).count();
 			_profile.EndFrame(_frameMs);
 			Profiler::Clear();
