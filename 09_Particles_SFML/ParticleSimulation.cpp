@@ -135,15 +135,30 @@ void ParticleSimulation::SolveCollisions()
 	const float _minDistance = settings.radius * 2.0f;
 	const float _minDistanceSquared = _minDistance * _minDistance;
 
+	const int _lastColumn = grid.GetColumnCount() - 1;
+	const int _lastRow = grid.GetRowCount() - 1;
+	ContactBatch _contacts = stats.MakeBatch(); // Compté sans verrou, fusionné une fois à la fin
+
 	for (int _index = 0; _index < static_cast<int>(particles.size()); ++_index)
 	{
-		const int _cellX = grid.CellX(grid.CellOf(_index));
-		const int _cellY = grid.CellY(grid.CellOf(_index));
+		const int _ownCell = grid.CellOf(_index);
+		const int _cellX = grid.CellX(_ownCell);
+		const int _cellY = grid.CellY(_ownCell);
+		const int _xBegin = max(_cellX - 1, 0);
+		const int _xEnd = min(_cellX + 1, _lastColumn);
+		const int _yBegin = max(_cellY - 1, 0);
+		const int _yEnd = min(_cellY + 1, _lastRow);
+
+		/*
+		* Copie locale de la position de _index : elle reste en registre au lieu d'être relue et réécrite
+		* en mémoire à chaque voisin. _other est toujours différent de _index : le calcul est identique.
+		*/
+		sf::Vector2f _position = particles[_index].position;
 
 		/* La cellule de la particule et ses 8 voisines */
-		for (int _y = max(_cellY - 1, 0); _y <= min(_cellY + 1, grid.GetRowCount() - 1); ++_y)
+		for (int _y = _yBegin; _y <= _yEnd; ++_y)
 		{
-			for (int _x = max(_cellX - 1, 0); _x <= min(_cellX + 1, grid.GetColumnCount() - 1); ++_x)
+			for (int _x = _xBegin; _x <= _xEnd; ++_x)
 			{
 				const int _cell = grid.CellAt(_x, _y);
 				for (int _slot = grid.CellBegin(_cell); _slot < grid.CellEnd(_cell); ++_slot)
@@ -154,7 +169,7 @@ void ParticleSimulation::SolveCollisions()
 						continue; // Chaque paire une seule fois
 					}
 
-					const sf::Vector2f _delta = particles[_index].position - particles[_other].position;
+					const sf::Vector2f _delta = _position - particles[_other].position;
 					const float _distanceSquared = _delta.x * _delta.x + _delta.y * _delta.y;
 					if (_distanceSquared < _minDistanceSquared && _distanceSquared > 1e-6f)
 					{
@@ -162,14 +177,16 @@ void ParticleSimulation::SolveCollisions()
 						const float _distance = sqrt(_distanceSquared);
 						const float _overlap = _minDistance - _distance;
 						const sf::Vector2f _push = _delta / _distance * (0.5f * _overlap);
-						particles[_index].position += _push;
+						_position += _push;
 						particles[_other].position -= _push; // On écrit dans _index ET dans l'autre particule
-						stats.Record(_overlap);
+						_contacts.Record(_overlap);
 					}
 				}
 			}
 		}
+		particles[_index].position = _position; // Une seule écriture en mémoire
 	}
+	stats.Merge(_contacts);
 
 	for (Particle& _particle : particles)
 	{
