@@ -35,10 +35,13 @@ void ParticleSimulation::AddParticles(const int _count)
 	{
 		const int _column = _index % _columns;
 		const int _row = (_index / _columns) % _rows;
+
 		Particle _particle;
 		_particle.position = { settings.radius + 0.5f + _column * _spacing + _jitter(random), settings.radius + 0.5f + _row * _spacing + _jitter(random) };
 		_particle.previousPosition = _particle.position - sf::Vector2f(_speed(random), _speed(random));
-		_particle.material = _index < _gooCount ? Material::Goo : Material::Sand;
+
+		_particle.material = _index < _gooCount ? Material::Goo : Material::Sand; // hard codé
+
 		particles.push_back(_particle);
 	}
 }
