@@ -7,7 +7,10 @@ ParticleSimulation::ParticleSimulation(const SimulationSettings& _settings, cons
 	: settings(_settings), seed(_seed), random(_seed), stats(_settings.radius)
 {
 	grid.Configure(settings.worldWidth, settings.worldHeight, settings.radius * 2.0f);
-	gooGrid.Configure(settings.worldWidth, settings.worldHeight, settings.radius * 2.0f);
+	for (CohesionGroup& _group : cohesionGroups)
+	{
+		_group.grid.Configure(settings.worldWidth, settings.worldHeight, settings.radius * 2.0f);
+	}
 }
 
 void ParticleSimulation::Reset(const int _count)
@@ -15,7 +18,10 @@ void ParticleSimulation::Reset(const int _count)
 	random.seed(seed); // Même graine = même scène : indispensable pour comparer mono et multi
 	turbulenceNoise.reset();
 	particles.clear();
-	gooIndices.clear();
+	for (CohesionGroup& _group : cohesionGroups)
+	{
+		_group.indices.clear();
+	}
 	AddParticles(_count);
 }
 
@@ -41,10 +47,8 @@ void ParticleSimulation::AddParticles(const int _count)
 		_particle.position = { settings.radius + 0.5f + _column * _spacing + _jitter(random), settings.radius + 0.5f + _row * _spacing + _jitter(random) };
 		_particle.previousPosition = _particle.position - sf::Vector2f(_speed(random), _speed(random));
 		_particle.material = _index < _gooCount ? Material::Goo : Material::Sand;
-		if (_particle.material == Material::Goo)
-		{
-			gooIndices.push_back(static_cast<int>(particles.size())); // Le matériau ne change jamais : on note la glu une fois
-		}
+		/* Le matériau ne change jamais : on range le grain dans le groupe de son matériau, une fois pour toutes */
+		cohesionGroups[static_cast<int>(_particle.material)].indices.push_back(static_cast<int>(particles.size()));
 		particles.push_back(_particle);
 	}
 }
@@ -135,14 +139,22 @@ void ParticleSimulation::BuildGrid()
 {
 	grid.Build(static_cast<int>(particles.size()), [this](const int _index) { return particles[_index].position; });
 
-	/* Grille de la glu : MÊME cellule que la grille principale (calculée ici, avant les collisions) */
-	const int _gooCount = static_cast<int>(gooIndices.size());
-	gooGrid.Resize(_gooCount);
-	for (int _goo = 0; _goo < _gooCount; ++_goo)
+	/* Une grille par matériau collant : MÊME cellule que la grille principale (calculée ici, avant les collisions) */
+	for (int _material = 0; _material < materialCount; ++_material)
 	{
-		gooGrid.SetCell(_goo, grid.CellOf(gooIndices[_goo]));
+		if (!HasCohesion(_material))
+		{
+			continue; // Pas de cohésion (le sable) : inutile de construire sa grille
+		}
+		CohesionGroup& _group = cohesionGroups[_material];
+		const int _count = static_cast<int>(_group.indices.size());
+		_group.grid.Resize(_count);
+		for (int _rank = 0; _rank < _count; ++_rank)
+		{
+			_group.grid.SetCell(_rank, grid.CellOf(_group.indices[_rank]));
+		}
+		_group.grid.Sort();
 	}
-	gooGrid.Sort();
 }
 
 void ParticleSimulation::SolveCollisions()
@@ -194,50 +206,61 @@ void ParticleSimulation::SolveCollisions()
 
 void ParticleSimulation::ApplyCohesion()
 {
+	/* Chaque matériau collant attire les grains du MÊME matériau. Les matériaux sont traités l'un après l'autre */
+	for (int _material = 0; _material < materialCount; ++_material)
+	{
+		if (HasCohesion(_material))
+		{
+			ApplyMaterialCohesion(cohesionGroups[_material], settings.materials[_material]);
+		}
+	}
+}
+
+void ParticleSimulation::ApplyMaterialCohesion(CohesionGroup& _group, const MaterialSettings& _material)
+{
 	/*
-	* La glu : deux grains de glu proches (mais pas en contact) s'attirent un peu.
-	* La portée dépasse une cellule : on regarde 2 cellules de chaque côté (5 x 5 cellules).
-	* On parcourt gooGrid, qui ne contient que la glu, ligne par ligne (les 5 cellules d'une ligne sont contiguës).
-	* Mêmes paires, dans le même ordre qu'avant : le résultat est identique au bit près.
+	* Deux grains proches (mais pas en contact) s'attirent un peu.
+	* La portée peut dépasser une cellule : on regarde _cellReach cellules de chaque côté.
+	* On parcourt la grille du groupe, qui ne contient que ce matériau, ligne par ligne (les cellules d'une ligne sont contiguës).
 	*/
 	const float _minDistance = settings.radius * 2.0f;
 	const float _minDistanceSquared = _minDistance * _minDistance;
-	const float _reach = _minDistance * settings.gooReach;
+	const float _reach = _minDistance * _material.cohesionReach;
 	const float _reachSquared = _reach * _reach;
-	const float _strength = settings.gooStrength; 
-	const int _cellReach = static_cast<int>(ceil(_reach / gooGrid.GetCellSize()));
-	const int _lastRow = gooGrid.GetRowCount() - 1;
-	const int _lastColumn = gooGrid.GetColumnCount() - 1;
-	const int _gooCount = static_cast<int>(gooIndices.size());
+	const float _strength = _material.cohesionStrength;
+	const int _cellReach = static_cast<int>(ceil(_reach / _group.grid.GetCellSize()));
+	const int _lastRow = _group.grid.GetRowCount() - 1;
+	const int _lastColumn = _group.grid.GetColumnCount() - 1;
+	const int _count = static_cast<int>(_group.indices.size());
 
-	// Copier les positions de la glu dans un petit tableau contigu 
-	gooPositions.resize(_gooCount);
-	for (int _goo = 0; _goo < _gooCount; ++_goo)
+	
+	_group.positions.resize(_count);
+	for (int _rank = 0; _rank < _count; ++_rank)
 	{
-		gooPositions[_goo] = particles[gooIndices[_goo]].position;
+		_group.positions[_rank] = particles[_group.indices[_rank]].position;
 	}
 
-	// Calculer sur la copie : mêmes paires, même ordre, mêmes opérations 
-	for (int _goo = 0; _goo < _gooCount; ++_goo)
+	// Calculer sur la copie : mêmes paires, même ordre, mêmes opérations
+	for (int _rank = 0; _rank < _count; ++_rank)
 	{
-		sf::Vector2f& _position = gooPositions[_goo];
-		const int _cellX = gooGrid.CellX(gooGrid.CellOf(_goo));
-		const int _cellY = gooGrid.CellY(gooGrid.CellOf(_goo));
+		sf::Vector2f& _position = _group.positions[_rank];
+		const int _cellX = _group.grid.CellX(_group.grid.CellOf(_rank));
+		const int _cellY = _group.grid.CellY(_group.grid.CellOf(_rank));
 		const int _firstX = max(_cellX - _cellReach, 0);
 		const int _lastX = min(_cellX + _cellReach, _lastColumn);
 
 		for (int _y = max(_cellY - _cellReach, 0); _y <= min(_cellY + _cellReach, _lastRow); ++_y)
 		{
-			const int _slotBegin = gooGrid.CellBegin(gooGrid.CellAt(_firstX, _y));
-			const int _slotEnd = gooGrid.CellEnd(gooGrid.CellAt(_lastX, _y));
+			const int _slotBegin = _group.grid.CellBegin(_group.grid.CellAt(_firstX, _y));
+			const int _slotEnd = _group.grid.CellEnd(_group.grid.CellAt(_lastX, _y));
 			for (int _slot = _slotBegin; _slot < _slotEnd; ++_slot)
 			{
-				const int _otherGoo = gooGrid.ItemAt(_slot);
-				if (_otherGoo <= _goo)
+				const int _otherRank = _group.grid.ItemAt(_slot);
+				if (_otherRank <= _rank)
 				{
-					continue; // gooIndices est croissant : comparer les rangs = comparer les indices
+					continue; // indices est croissant : comparer les rangs = comparer les indices
 				}
-				sf::Vector2f& _otherPosition = gooPositions[_otherGoo];
+				sf::Vector2f& _otherPosition = _group.positions[_otherRank];
 
 				const sf::Vector2f _delta = _otherPosition - _position;
 				const float _distanceSquared = _delta.x * _delta.x + _delta.y * _delta.y;
@@ -252,10 +275,10 @@ void ParticleSimulation::ApplyCohesion()
 		}
 	}
 
-	// Recopier dans les particules 
-	for (int _goo = 0; _goo < _gooCount; ++_goo)
+	// Recopier dans les particules
+	for (int _rank = 0; _rank < _count; ++_rank)
 	{
-		particles[gooIndices[_goo]].position = gooPositions[_goo];
+		particles[_group.indices[_rank]].position = _group.positions[_rank];
 	}
 }
 

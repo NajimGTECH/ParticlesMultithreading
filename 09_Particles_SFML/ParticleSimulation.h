@@ -84,12 +84,22 @@ private:
 	vector<Particle> particles;
 	float lastSubDeltaTime = 1.0f / 480.0f;
 	ContactStats stats;
-	UniformGrid grid; 
+	UniformGrid grid; // Taille de cellule = diamètre : deux particules en contact sont dans des cellules voisines
 
-	// Cohésion : une grille qui ne contient QUE la glu. Élément k de gooGrid = particles[gooIndices[k]] 
-	vector<int> gooIndices;            
-	UniformGrid gooGrid;
-	vector<sf::Vector2f> gooPositions; 
+	/*
+	* Cohésion : un groupe par matériau. Pour chaque matériau collant, une grille qui ne contient QUE ses grains.
+	* Élément k de group.grid = particles[group.indices[k]]
+	*/
+	struct CohesionGroup
+	{
+		vector<int> indices;            // Indices des grains de ce matériau, dans l'ordre croissant
+		UniformGrid grid;
+		vector<sf::Vector2f> positions; // Copie compacte de leurs positions (contiguës : tient en cache)
+	};
+	CohesionGroup cohesionGroups[materialCount]; // cohesionGroups[static_cast<int>(Material::Goo)] = la glu
+
+	bool HasCohesion(const int _material) const { return settings.materials[_material].cohesionStrength > 0.0f; }
+	void ApplyMaterialCohesion(CohesionGroup& _group, const MaterialSettings& _material);
 
 	bool multithreaded = false;
 	int threadCount = 1;

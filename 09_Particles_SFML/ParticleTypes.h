@@ -14,6 +14,17 @@ enum class Material : uint32_t // 32 bits : pas d'octets de remplissage dans Par
 {
 	Sand = 0,
 	Goo = 1,
+	
+	// Nouveau matériau : l'ajouter ICI, puis augmenter materialCount et compléter la table "materials" plus bas
+};
+
+constexpr int materialCount = 3; // Nombre de valeurs dans Material
+
+/* Réglages propres à un matériau. strength = 0 : pas de cohésion pour ce matériau */
+struct MaterialSettings
+{
+	float cohesionReach = 0.0f;    // Portée de la cohésion, en diamètres
+	float cohesionStrength = 0.0f; // Part de l'écart corrigée à chaque sous-pas
 };
 
 struct Particle
@@ -39,8 +50,13 @@ struct SimulationSettings
 	float damping = 0.999f;      // Frottement de l'air
 	float turbulence = 60.0f;    // Agitation aléatoire (pixels / s²), pour que les tas ne soient pas trop réguliers
 	float gooFraction = 0.25f;   // Le premier quart des particules créées est de la glu
-	float gooReach = 1.6f;       // Portée de la cohésion, en diamètres
-	float gooStrength = 0.015f;  // Part de l'écart corrigée à chaque sous-pas
+
+	/* Une ligne par matériau, dans l'ordre de l'enum Material. Les grains d'un même matériau s'attirent entre eux */
+	MaterialSettings materials[materialCount] =
+	{
+		{ 0.0f, 0.0f },    // Sand : pas de cohésion
+		{ 1.6f, 0.015f },  // Goo
+	};
 	float mouseForce = 6000.0f;  // Clic gauche : attire, clic droit : repousse
 	float mouseRadius = 180.0f;
 };
