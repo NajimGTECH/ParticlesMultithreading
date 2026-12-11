@@ -194,7 +194,7 @@ void ParticleSimulation::SolveCollisions()
 	}
 }
 
-void ParticleSimulation::ApplyCohesion()
+void ParticleSimulation::ApplyCohesion() // Créer un ApplyCohesionGoo (il faut rendre le code plus modulaire)
 {
 	/*
 	* La glu : deux grains de glu proches (mais pas en contact) s'attirent un peu.

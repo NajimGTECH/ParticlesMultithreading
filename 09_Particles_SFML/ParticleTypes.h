@@ -14,6 +14,7 @@ enum class Material : uint32_t // 32 bits : pas d'octets de remplissage dans Par
 {
 	Sand = 0,
 	Goo = 1,
+	// Prendre en compte le fait qu'on puisse créer d'autres matériaux (architecture modulaire)
 };
 
 struct Particle
