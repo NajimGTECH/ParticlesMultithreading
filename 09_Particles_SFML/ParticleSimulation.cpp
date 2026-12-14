@@ -16,7 +16,7 @@ ParticleSimulation::ParticleSimulation(const SimulationSettings& _settings, cons
 void ParticleSimulation::Reset(const int _count)
 {
 	random.seed(seed); // Même graine = même scène : indispensable pour comparer mono et multi
-	turbulenceNoise.reset();
+	substepCounter = 0; // Sinon deux simulations « identiques » n'auraient plus le même bruit
 	particles.clear();
 	for (CohesionGroup& _group : cohesionGroups)
 	{
@@ -55,6 +55,12 @@ void ParticleSimulation::AddParticles(const int _count)
 
 void ParticleSimulation::SetThreading(const bool _multithreaded, const int _threadCount)
 {
+	const int _workerCount = _multithreaded ? _threadCount : 0; // Mono : aucun worker
+	if (_workerCount != pool->GetThreadCount())
+	{
+		pool.reset();                               // D'abord arrêter et joindre les anciens workers
+		pool = make_unique<ThreadPool>(_workerCount);
+	}
 	multithreaded = _multithreaded;
 	threadCount = _threadCount;
 }
@@ -65,7 +71,7 @@ string ParticleSimulation::GetModeLabel() const
 	{
 		return "Mono";
 	}
-	return "Multi, " + to_string(threadCount) + " threads (a coder : tout tourne encore sur 1 thread)";
+	return "Multi, " + to_string(threadCount) + " threads";
 }
 
 void ParticleSimulation::Step(const float _deltaTime, const MouseInput& _mouse, FrameProfile& _profile)
@@ -103,36 +109,52 @@ void ParticleSimulation::Integrate(const float _subDeltaTime, const MouseInput& 
 {
 	const float _mouseRadiusSquared = settings.mouseRadius * settings.mouseRadius;
 
-	for (Particle& _particle : particles)
+	/*
+	* T1 : le bruit de ce sous-pas. Il ne garde aucun état : chaque thread peut le lire en même temps.
+	* Le compteur est augmenté ICI, sur le thread principal, avant de lancer les lots.
+	*/
+	const TurbulenceNoise _noise(seed, substepCounter);
+	++substepCounter;
+
+	/*
+	* Chaque particule ne lit et n'écrit QUE elle-même : on peut découper la boucle en lots indépendants.
+	* Les lots font toujours integrateBatchSize particules, quel que soit le nombre de threads.
+	*/
+	pool->ParallelFor(static_cast<int>(particles.size()), integrateBatchSize, [&](const int, const int _begin, const int _end)
 	{
-		sf::Vector2f _acceleration(0.0f, settings.gravity);
-
-		/* Turbulence : un petit coup aléatoire, différent pour chaque particule et chaque sous-pas */
-		_acceleration.x += turbulenceNoise(random) * settings.turbulence;
-		_acceleration.y += turbulenceNoise(random) * settings.turbulence;
-
-		if (_mouse.direction != 0)
+		for (int _index = _begin; _index < _end; ++_index)
 		{
-			const sf::Vector2f _toMouse = _mouse.position - _particle.position;
-			const float _distanceSquared = _toMouse.x * _toMouse.x + _toMouse.y * _toMouse.y;
-			if (_distanceSquared < _mouseRadiusSquared && _distanceSquared > 1.0f)
+			Particle& _particle = particles[_index];
+			sf::Vector2f _acceleration(0.0f, settings.gravity);
+
+			/* Turbulence : ne dépend que de la graine, du sous-pas et du NUMÉRO de la particule, jamais de l'ordre de calcul */
+			const sf::Vector2f _kick = _noise.Sample(_index);
+			_acceleration.x += _kick.x * settings.turbulence;
+			_acceleration.y += _kick.y * settings.turbulence;
+
+			if (_mouse.direction != 0)
 			{
-				_acceleration += _toMouse / sqrt(_distanceSquared) * settings.mouseForce * static_cast<float>(_mouse.direction);
+				const sf::Vector2f _toMouse = _mouse.position - _particle.position;
+				const float _distanceSquared = _toMouse.x * _toMouse.x + _toMouse.y * _toMouse.y;
+				if (_distanceSquared < _mouseRadiusSquared && _distanceSquared > 1.0f)
+				{
+					_acceleration += _toMouse / sqrt(_distanceSquared) * settings.mouseForce * static_cast<float>(_mouse.direction);
+				}
 			}
-		}
 
-		/* Verlet : nouvelle position = position + vitesse + accélération * dt² */
-		sf::Vector2f _velocity = (_particle.position - _particle.previousPosition) * settings.damping;
+			/* Verlet : nouvelle position = position + vitesse + accélération * dt² */
+			sf::Vector2f _velocity = (_particle.position - _particle.previousPosition) * settings.damping;
 
-		/* Vitesse plafonnée à un rayon par sous-pas : une particule ne traverse jamais sa voisine */
-		const float _stepSquared = _velocity.x * _velocity.x + _velocity.y * _velocity.y;
-		if (_stepSquared > settings.radius * settings.radius)
-		{
-			_velocity *= settings.radius / sqrt(_stepSquared);
+			/* Vitesse plafonnée à un rayon par sous-pas : une particule ne traverse jamais sa voisine */
+			const float _stepSquared = _velocity.x * _velocity.x + _velocity.y * _velocity.y;
+			if (_stepSquared > settings.radius * settings.radius)
+			{
+				_velocity *= settings.radius / sqrt(_stepSquared);
+			}
+			_particle.previousPosition = _particle.position;
+			_particle.position += _velocity + _acceleration * (_subDeltaTime * _subDeltaTime);
 		}
-		_particle.previousPosition = _particle.position;
-		_particle.position += _velocity + _acceleration * (_subDeltaTime * _subDeltaTime);
-	}
+	});
 }
 
 void ParticleSimulation::BuildGrid()

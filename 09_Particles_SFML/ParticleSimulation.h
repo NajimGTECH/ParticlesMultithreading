@@ -1,14 +1,17 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <random>
 #include <string>
 #include <vector>
 
 #include "../Common/SfmlHud.h"
+#include "../Common/ThreadPool.h"
 #include "../Common/UniformGrid.h"
 #include "ContactStats.h"
 #include "ParticleTypes.h"
+#include "TurbulenceNoise.h"
 
 using namespace std;
 
@@ -79,8 +82,8 @@ private:
 
 	SimulationSettings settings;
 	unsigned int seed;
-	mt19937 random;
-	normal_distribution<float> turbulenceNoise{ 0.0f, 1.0f };
+	mt19937 random; // Sert UNIQUEMENT à créer les particules (AddParticles, sur un seul thread). Plus jamais dans Integrate
+	uint64_t substepCounter = 0; // T1 : numéro du sous-pas depuis Reset, une des entrées du bruit de turbulence
 	vector<Particle> particles;
 	float lastSubDeltaTime = 1.0f / 480.0f;
 	ContactStats stats;
@@ -103,4 +106,13 @@ private:
 
 	bool multithreaded = false;
 	int threadCount = 1;
+
+	/*
+	* T1 : le pool qui exécute les boucles parallèles. 0 worker en mono : tout s'exécute sur le thread appelant.
+	* unique_ptr : un ThreadPool ne se copie pas et ne se déplace pas, on le recrée quand le nombre de threads change.
+	*/
+	unique_ptr<ThreadPool> pool = make_unique<ThreadPool>(0);
+
+	/* Taille d'un lot d'intégration. Elle ne dépend PAS du nombre de threads : mono et multi coupent au même endroit */
+	static constexpr int integrateBatchSize = 2048;
 };

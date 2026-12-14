@@ -62,6 +62,12 @@
     <ClInclude Include="ParticleWindow.h">
       <Filter>Application</Filter>
     </ClInclude>
+    <ClInclude Include="TurbulenceNoise.h">
+      <Filter>Simulation</Filter>
+    </ClInclude>
+    <ClInclude Include="..\Common\ThreadPool.h">
+      <Filter>Common</Filter>
+    </ClInclude>
     <ClInclude Include="..\Common\BenchReport.h">
       <Filter>Common</Filter>
     </ClInclude>
