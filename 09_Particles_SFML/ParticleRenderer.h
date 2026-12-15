@@ -5,6 +5,8 @@
 #include <unordered_map>
 
 #include "../Common/SfmlHud.h"
+#include "../Common/ThreadPool.h"
+
 #include "ParticleSimulation.h"
 
 using namespace std;
@@ -17,7 +19,7 @@ using namespace std;
 class ParticleRenderer
 {
 public:
-	void BuildVertices(const ParticleSimulation& _simulation, sf::VertexArray& _vertices, FrameProfile& _profile) const;
+    void BuildVertices(const ParticleSimulation& _simulation, ThreadPool& _pool, sf::VertexArray& _vertices, FrameProfile& _profile) const;
 
 private:
 	sf::Color SpeedColor(const float _speed, const Material _material) const;

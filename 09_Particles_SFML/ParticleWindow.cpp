@@ -5,6 +5,7 @@
 #include <iostream>
 
 #include "../Common/HardwareInfo.h"
+#include "../Common/OutputFolder.h"
 #include "../Common/Profiler.h"
 #include "../Common/ScreenCapture.h"
 
@@ -29,6 +30,12 @@ ParticleWindow::ParticleWindow(const ParticleAppSettings& _settings)
 int ParticleWindow::Run(const int _autoCaptureFrame)
 {
 	Profiler::SetThreadName("Main");
+	Profiler::Clear();
+
+	{
+		ScopedZone _testZone("ProfilerTest_Main");
+	}
+
 	frameStart = chrono::steady_clock::now();
 
 	while (window.isOpen())
@@ -38,7 +45,7 @@ int ParticleWindow::Run(const int _autoCaptureFrame)
 		{
 			simulation.Step(settings.deltaTime, ReadMouse(), profile);
 		}
-		renderer.BuildVertices(simulation, vertices, profile);
+		renderer.BuildVertices(simulation, simulation.GetThreadPool(), vertices, profile);
 		Render(_autoCaptureFrame);
 		EndFrame();
 	}
@@ -110,6 +117,13 @@ void ParticleWindow::HandleKey(const sf::Keyboard::Key _key)
 	case sf::Keyboard::Key::F12:
 		screenshotRequested = true;
 		break;
+	case sf::Keyboard::Key::F9:
+		/*
+		* On ne sauvegarde PAS ici : HandleEvents tourne en début de frame, et trace.EndFrame()
+		* a vidé les buffers à la fin de la frame précédente. La sauvegarde se fait dans EndFrame().
+		*/
+		profilerSaveRequested = true;
+		break;
 	default:
 		break;
 	}
@@ -133,7 +147,6 @@ MouseInput ParticleWindow::ReadMouse() const
 
 void ParticleWindow::Render(const int _autoCaptureFrame)
 {
-	/* SFML dessine depuis le thread principal uniquement */
 	StageScope _scope(profile, "Rendu");
 	window.clear(sf::Color(15, 35, 64));
 	window.draw(vertices);
@@ -174,6 +187,14 @@ void ParticleWindow::EndFrame()
 	if (_toAdd > 0)
 	{
 		simulation.AddParticles(_toAdd);
+	}
+
+	/* F9 : instantané de la frame qui se termine, AVANT que trace.EndFrame() vide les buffers */
+	if (profilerSaveRequested)
+	{
+		profilerSaveRequested = false;
+		const string _path = OutputFolder::PathFor("trace_renderer.json");
+		message = Profiler::Save(_path) ? "Trace F9 ecrite : " + _path : "Trace F9 : echec d'ecriture";
 	}
 
 	const string _traceMessage = trace.EndFrame();

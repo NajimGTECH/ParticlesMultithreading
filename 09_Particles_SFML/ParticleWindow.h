@@ -48,6 +48,7 @@ private:
 	int threadCount = 1;
 	bool paused = false;
 	bool screenshotRequested = false;
+	bool profilerSaveRequested = false; // F9 : sauvegarde faite dans EndFrame(), pas dans HandleKey()
 	int frameIndex = 0;
 	string message;
 	chrono::steady_clock::time_point frameStart;
