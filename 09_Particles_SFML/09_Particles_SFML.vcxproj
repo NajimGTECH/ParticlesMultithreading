@@ -157,6 +157,7 @@
     <ClInclude Include="ParticleTest.h" />
     <ClInclude Include="ParticleTypes.h" />
     <ClInclude Include="ParticleWindow.h" />
+    <ClInclude Include="TileColoring.h" />
     <ClInclude Include="..\Common\BenchReport.h" />
     <ClInclude Include="..\Common\HardwareInfo.h" />
     <ClInclude Include="..\Common\LaunchMenu.h" />

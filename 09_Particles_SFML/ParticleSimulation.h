@@ -11,6 +11,7 @@
 #include "../Common/UniformGrid.h"
 #include "ContactStats.h"
 #include "ParticleTypes.h"
+#include "TileColoring.h"
 
 using namespace std;
 
@@ -81,6 +82,7 @@ private:
 	void Integrate(const float _subDeltaTime, const MouseInput& _mouse);
 	void BuildGrid();
 	void SolveCollisions();
+	void CollideWithNeighbours(const int _slot, ContactBatch& _contacts);
 	void ApplyCohesion();
 	void KeepInWorld(Particle& _particle) const;
 
@@ -92,6 +94,7 @@ private:
 	float lastSubDeltaTime = 1.0f / 480.0f;
 	ContactStats stats;
 	UniformGrid grid; // Taille de cellule = diamètre : deux particules en contact sont dans des cellules voisines
+	vector<sf::Vector2f> slotPositions; // Les positions dans l'ordre de la grille, le temps des collisions
 
 	bool multithreaded = false;
 	int threadCount = 1;

@@ -41,6 +41,9 @@
     <ClInclude Include="ContactStats.h">
       <Filter>Simulation</Filter>
     </ClInclude>
+    <ClInclude Include="TileColoring.h">
+      <Filter>Simulation</Filter>
+    </ClInclude>
     <ClInclude Include="ParticleAppSettings.h">
       <Filter>Application</Filter>
     </ClInclude>

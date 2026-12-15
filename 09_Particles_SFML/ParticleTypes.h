@@ -44,4 +44,6 @@ struct SimulationSettings
 	float gooStrength = 0.015f;  // Part de l'écart corrigée à chaque sous-pas
 	float mouseForce = 6000.0f;  // Clic gauche : attire, clic droit : repousse
 	float mouseRadius = 180.0f;
+	int tileColumns = 32;        // Taille d'une tuile de collisions, en cellules (agrandie si la portée l'exige)
+	int tileRows = 8;
 };
