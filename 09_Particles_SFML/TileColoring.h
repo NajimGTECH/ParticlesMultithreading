@@ -24,8 +24,6 @@ using namespace std;
 *       0 1 0 1 0      Si une tuile fait au moins 2 x la portée, les marges de deux tuiles de même couleur
 *       2 3 2 3 2      ne se touchent pas : on peut les traiter en même temps.
 *
-* Pourquoi pas 2 couleurs (damier) ? Deux tuiles en diagonale auraient la même couleur et se toucheraient par un coin.
-*
 * Pour chaque couleur : toutes ses tuiles en parallèle, puis on attend la fin (barrière), puis la couleur suivante.
 * Le résultat ne dépend pas du nombre de threads : l'ordre des couleurs est fixe, l'ordre dans une tuile aussi,
 * et deux tuiles traitées en même temps n'ont aucune particule en commun.
