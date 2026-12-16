@@ -14,7 +14,7 @@ enum class Material : uint32_t // 32 bits : pas d'octets de remplissage dans Par
 {
 	Sand = 0,
 	Goo = 1,
-	
+
 	// Nouveau matériau : l'ajouter ICI, puis augmenter materialCount et compléter la table "materials" plus bas
 };
 
@@ -59,4 +59,6 @@ struct SimulationSettings
 	};
 	float mouseForce = 6000.0f;  // Clic gauche : attire, clic droit : repousse
 	float mouseRadius = 180.0f;
+	int tileColumns = 32;        // Taille d'une tuile de collisions, en cellules (agrandie si la portée l'exige)
+	int tileRows = 8;
 };

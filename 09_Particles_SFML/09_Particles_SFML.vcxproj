@@ -157,6 +157,7 @@
     <ClInclude Include="ParticleTest.h" />
     <ClInclude Include="ParticleTypes.h" />
     <ClInclude Include="ParticleWindow.h" />
+    <ClInclude Include="TileColoring.h" />
     <ClInclude Include="TurbulenceNoise.h" />
     <ClInclude Include="..\Common\ThreadPool.h" />
     <ClInclude Include="..\Common\BenchReport.h" />

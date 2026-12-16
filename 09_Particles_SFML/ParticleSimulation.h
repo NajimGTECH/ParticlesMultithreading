@@ -11,6 +11,7 @@
 #include "../Common/UniformGrid.h"
 #include "ContactStats.h"
 #include "ParticleTypes.h"
+#include "TileColoring.h"
 #include "TurbulenceNoise.h"
 
 using namespace std;
@@ -71,12 +72,18 @@ public:
 		return static_cast<int>(particles.size());
 	}
 
+	ThreadPool& GetThreadPool() noexcept
+	{
+		return *pool;
+	}
+
 	uint64_t GetChecksum() const; // Empreinte des particules : deux simulations identiques ont la même
 
 private:
 	void Integrate(const float _subDeltaTime, const MouseInput& _mouse);
 	void BuildGrid();
 	void SolveCollisions();
+	void CollideWithNeighbours(const int _slot, ContactBatch& _contacts);
 	void ApplyCohesion();
 	void KeepInWorld(Particle& _particle) const;
 
@@ -88,6 +95,7 @@ private:
 	float lastSubDeltaTime = 1.0f / 480.0f;
 	ContactStats stats;
 	UniformGrid grid; // Taille de cellule = diamètre : deux particules en contact sont dans des cellules voisines
+	vector<sf::Vector2f> slotPositions; // Les positions dans l'ordre de la grille, le temps des collisions
 
 	/*
 	* Cohésion : un groupe par matériau. Pour chaque matériau collant, une grille qui ne contient QUE ses grains.
@@ -110,9 +118,11 @@ private:
 	/*
 	* T1 : le pool qui exécute les boucles parallèles. 0 worker en mono : tout s'exécute sur le thread appelant.
 	* unique_ptr : un ThreadPool ne se copie pas et ne se déplace pas, on le recrée quand le nombre de threads change.
+	* Le pool est créé une seule fois par SetThreading, pas à chaque frame.
 	*/
 	unique_ptr<ThreadPool> pool = make_unique<ThreadPool>(0);
 
-	/* Taille d'un lot d'intégration. Elle ne dépend PAS du nombre de threads : mono et multi coupent au même endroit */
-	static constexpr int integrateBatchSize = 2048;
+	/* Tailles des lots. Elles ne dépendent PAS du nombre de threads : mono et multi coupent au même endroit */
+	static constexpr int integrateBatchSize = 2048; // Intégration
+	static constexpr int batchSize = 1024;          // Grille et collisions
 };

@@ -159,7 +159,21 @@ void ParticleSimulation::Integrate(const float _subDeltaTime, const MouseInput& 
 
 void ParticleSimulation::BuildGrid()
 {
-	grid.Build(static_cast<int>(particles.size()), [this](const int _index) { return particles[_index].position; });
+	/*
+	* Exemple de parallélisation sûre : chaque lot n'écrit que dans SES cases cellOfItem[begin..end[,
+	* et ne lit que particles[begin..end[. Pas de mutex, pas de dépendance entre lots.
+	* Le tri (Sort) reste séquentiel : il dépend de l'ordre de tous les éléments.
+	*/
+	const int _count = static_cast<int>(particles.size());
+	grid.Resize(_count);
+	pool->ParallelFor(_count, batchSize, [this](int, const int _begin, const int _end)
+		{
+			for (int _index = _begin; _index < _end; ++_index)
+			{
+				grid.SetCell(_index, grid.CellIndex(particles[_index].position));
+			}
+		});
+	grid.Sort();
 
 	/* Une grille par matériau collant : MÊME cellule que la grille principale (calculée ici, avant les collisions) */
 	for (int _material = 0; _material < materialCount; ++_material)
@@ -169,9 +183,9 @@ void ParticleSimulation::BuildGrid()
 			continue; // Pas de cohésion (le sable) : inutile de construire sa grille
 		}
 		CohesionGroup& _group = cohesionGroups[_material];
-		const int _count = static_cast<int>(_group.indices.size());
-		_group.grid.Resize(_count);
-		for (int _rank = 0; _rank < _count; ++_rank)
+		const int _groupCount = static_cast<int>(_group.indices.size());
+		_group.grid.Resize(_groupCount);
+		for (int _rank = 0; _rank < _groupCount; ++_rank)
 		{
 			_group.grid.SetCell(_rank, grid.CellOf(_group.indices[_rank]));
 		}
@@ -181,52 +195,98 @@ void ParticleSimulation::BuildGrid()
 
 void ParticleSimulation::SolveCollisions()
 {
+	/*
+	* 1. Copie des positions dans l'ordre de la grille : les particules d'une même cellule, et des cellules
+	*    d'une même ligne, se retrouvent côte à côte en mémoire. Les voisines sont lues d'un bloc.
+	*/
+	const int _count = GetCount();
+	slotPositions.resize(_count);
+	pool->ParallelFor(_count, batchSize, [this](int, const int _begin, const int _end)
+		{
+			for (int _slot = _begin; _slot < _end; ++_slot)
+			{
+				slotPositions[_slot] = particles[grid.ItemAt(_slot)].position;
+			}
+		});
+
+	/*
+	* 2. Les paires, tuile par tuile. Une particule ne touche que les cellules voisines (portée 1 cellule) :
+	*    des tuiles de même couleur peuvent être traitées en même temps (voir TileColoring.h).
+	*    Chaque tuile compte ses contacts dans SON lot, sans verrou, puis le fusionne une seule fois.
+	*/
+	TileColoring::ForEachTile(*pool, grid, 1, settings.tileColumns, settings.tileRows, [this](const TileArea& _tile)
+		{
+			ContactBatch _contacts = stats.MakeBatch();
+			for (int _y = _tile.firstRow; _y <= _tile.lastRow; ++_y)
+			{
+				/* Les cellules d'une ligne se suivent dans la grille : une seule boucle par ligne de la tuile */
+				const int _slotEnd = grid.CellEnd(grid.CellAt(_tile.lastColumn, _y));
+				for (int _slot = grid.CellBegin(grid.CellAt(_tile.firstColumn, _y)); _slot < _slotEnd; ++_slot)
+				{
+					CollideWithNeighbours(_slot, _contacts);
+				}
+			}
+			stats.Merge(_contacts); // Un verrou par tuile, plus un par contact
+		});
+
+	/* 3. Recopie dans les particules, et on les garde dans la boîte. Chaque particule ne dépend que d'elle-même */
+	pool->ParallelFor(_count, batchSize, [this](int, const int _begin, const int _end)
+		{
+			for (int _slot = _begin; _slot < _end; ++_slot)
+			{
+				Particle& _particle = particles[grid.ItemAt(_slot)];
+				_particle.position = slotPositions[_slot];
+				KeepInWorld(_particle);
+			}
+		});
+}
+
+void ParticleSimulation::CollideWithNeighbours(const int _slot, ContactBatch& _contacts)
+{
 	const float _minDistance = settings.radius * 2.0f;
 	const float _minDistanceSquared = _minDistance * _minDistance;
 
-	for (int _index = 0; _index < static_cast<int>(particles.size()); ++_index)
+	const int _index = grid.ItemAt(_slot);
+	const int _ownCell = grid.CellOf(_index);
+	const int _cellX = grid.CellX(_ownCell);
+	const int _cellY = grid.CellY(_ownCell);
+	const int _xBegin = max(_cellX - 1, 0);
+	const int _xEnd = min(_cellX + 1, grid.GetColumnCount() - 1);
+	const int _yBegin = max(_cellY - 1, 0);
+	const int _yEnd = min(_cellY + 1, grid.GetRowCount() - 1);
+
+	/* Copie locale : elle reste en registre au lieu d'être relue et réécrite en mémoire à chaque voisine */
+	sf::Vector2f _position = slotPositions[_slot];
+
+	/* La cellule de la particule et ses 8 voisines : 3 lignes, chacune d'un seul bloc */
+	for (int _y = _yBegin; _y <= _yEnd; ++_y)
 	{
-		const int _cellX = grid.CellX(grid.CellOf(_index));
-		const int _cellY = grid.CellY(grid.CellOf(_index));
-
-		/* La cellule de la particule et ses 8 voisines */
-		for (int _y = max(_cellY - 1, 0); _y <= min(_cellY + 1, grid.GetRowCount() - 1); ++_y)
+		const int _otherEnd = grid.CellEnd(grid.CellAt(_xEnd, _y));
+		for (int _otherSlot = grid.CellBegin(grid.CellAt(_xBegin, _y)); _otherSlot < _otherEnd; ++_otherSlot)
 		{
-			for (int _x = max(_cellX - 1, 0); _x <= min(_cellX + 1, grid.GetColumnCount() - 1); ++_x)
+			if (grid.ItemAt(_otherSlot) <= _index)
 			{
-				const int _cell = grid.CellAt(_x, _y);
-				for (int _slot = grid.CellBegin(_cell); _slot < grid.CellEnd(_cell); ++_slot)
-				{
-					const int _other = grid.ItemAt(_slot);
-					if (_other <= _index)
-					{
-						continue; // Chaque paire une seule fois
-					}
+				continue; // Chaque paire une seule fois, quel que soit l'ordre de parcours
+			}
 
-					const sf::Vector2f _delta = particles[_index].position - particles[_other].position;
-					const float _distanceSquared = _delta.x * _delta.x + _delta.y * _delta.y;
-					if (_distanceSquared < _minDistanceSquared && _distanceSquared > 1e-6f)
-					{
-						/* Chacune recule de la moitié du chevauchement */
-						const float _distance = sqrt(_distanceSquared);
-						const float _overlap = _minDistance - _distance;
-						const sf::Vector2f _push = _delta / _distance * (0.5f * _overlap);
-						particles[_index].position += _push;
-						particles[_other].position -= _push; // On écrit dans _index ET dans l'autre particule
-						stats.Record(_overlap);
-					}
-				}
+			const sf::Vector2f _delta = _position - slotPositions[_otherSlot];
+			const float _distanceSquared = _delta.x * _delta.x + _delta.y * _delta.y;
+			if (_distanceSquared < _minDistanceSquared && _distanceSquared > 1e-6f)
+			{
+				/* Chacune recule de la moitié du chevauchement */
+				const float _distance = sqrt(_distanceSquared);
+				const float _overlap = _minDistance - _distance;
+				const sf::Vector2f _push = _delta / _distance * (0.5f * _overlap);
+				_position += _push;
+				slotPositions[_otherSlot] -= _push; // L'autre particule est dans la tuile ou dans sa marge
+				_contacts.Record(_overlap);
 			}
 		}
 	}
-
-	for (Particle& _particle : particles)
-	{
-		KeepInWorld(_particle);
-	}
+	slotPositions[_slot] = _position; // Une seule écriture en mémoire
 }
 
-void ParticleSimulation::ApplyCohesion()
+void ParticleSimulation::ApplyCohesion() // Créer un ApplyCohesionGoo (il faut rendre le code plus modulaire)
 {
 	/* Chaque matériau collant attire les grains du MÊME matériau. Les matériaux sont traités l'un après l'autre */
 	for (int _material = 0; _material < materialCount; ++_material)

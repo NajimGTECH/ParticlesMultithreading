@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Profiler.h"
+
 #include <thread>
 #include <stop_token>
 #include <mutex>
@@ -30,7 +32,12 @@ public:
 	{
 		for (int _index = 0; _index < _threadCount; ++_index)
 		{
-			workers.emplace_back([this](stop_token _stopToken) { WorkerLoop(_stopToken); });
+			workers.emplace_back(
+				[this, _index](stop_token _stopToken)
+				{
+					Profiler::SetThreadName("Worker " + to_string(_index));
+					WorkerLoop(_stopToken);
+				});
 		}
 	}
 
