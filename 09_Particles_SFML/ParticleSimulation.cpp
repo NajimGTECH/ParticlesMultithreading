@@ -55,7 +55,12 @@ void ParticleSimulation::AddParticles(const int _count)
 
 void ParticleSimulation::SetThreading(const bool _multithreaded, const int _threadCount)
 {
-	const int _workerCount = _multithreaded ? _threadCount : 0; // Mono : aucun worker
+	/*
+	* T2 : le thread principal travaille aussi. Pour _threadCount threads de calcul : _threadCount - 1 workers.
+	* Avec _threadCount workers, on aurait un thread de trop, et les mesures « à 8 threads » seraient faussées.
+	* Mono : aucun worker.
+	*/
+	const int _workerCount = _multithreaded ? max(_threadCount - 1, 0) : 0;
 	if (_workerCount != pool->GetThreadCount())
 	{
 		pool.reset();                               // D'abord arrêter et joindre les anciens workers
@@ -160,20 +165,11 @@ void ParticleSimulation::Integrate(const float _subDeltaTime, const MouseInput& 
 void ParticleSimulation::BuildGrid()
 {
 	/*
-	* Exemple de parallélisation sûre : chaque lot n'écrit que dans SES cases cellOfItem[begin..end[,
-	* et ne lit que particles[begin..end[. Pas de mutex, pas de dépendance entre lots.
-	* Le tri (Sort) reste séquentiel : il dépend de l'ordre de tous les éléments.
+	* T4 : la grille principale est triée en parallèle (voir ParallelGrid.h), en deux temps : par ligne, puis par colonne.
+	* Chaque lot a ses compteurs et ses places réservées : deux threads n'écrivent jamais au même endroit.
+	* Le résultat est exactement celui du tri d'origine, quel que soit le nombre de threads.
 	*/
-	const int _count = static_cast<int>(particles.size());
-	grid.Resize(_count);
-	pool->ParallelFor(_count, batchSize, [this](int, const int _begin, const int _end)
-		{
-			for (int _index = _begin; _index < _end; ++_index)
-			{
-				grid.SetCell(_index, grid.CellIndex(particles[_index].position));
-			}
-		});
-	grid.Sort();
+	grid.Build(*pool, GetCount(), gridBatchSize, [this](const int _index) { return particles[_index].position; });
 
 	/* Une grille par matériau collant : MÊME cellule que la grille principale (calculée ici, avant les collisions) */
 	for (int _material = 0; _material < materialCount; ++_material)
@@ -286,7 +282,7 @@ void ParticleSimulation::CollideWithNeighbours(const int _slot, ContactBatch& _c
 	slotPositions[_slot] = _position; // Une seule écriture en mémoire
 }
 
-void ParticleSimulation::ApplyCohesion() // Créer un ApplyCohesionGoo (il faut rendre le code plus modulaire)
+void ParticleSimulation::ApplyCohesion()
 {
 	/* Chaque matériau collant attire les grains du MÊME matériau. Les matériaux sont traités l'un après l'autre */
 	for (int _material = 0; _material < materialCount; ++_material)
@@ -303,7 +299,16 @@ void ParticleSimulation::ApplyMaterialCohesion(CohesionGroup& _group, const Mate
 	/*
 	* Deux grains proches (mais pas en contact) s'attirent un peu.
 	* La portée peut dépasser une cellule : on regarde _cellReach cellules de chaque côté.
-	* On parcourt la grille du groupe, qui ne contient que ce matériau, ligne par ligne (les cellules d'une ligne sont contiguës).
+	* La grille du groupe ne contient que ce matériau : on ne teste plus le sable pour rien.
+	*
+	* T3 (Tristan) : la répartition des matériaux.
+	*   - Un grain de glu coûte cher, un grain de sable presque rien, et toute la glu est au début de la liste.
+	*     Découper par numéro donnerait toute la glu à 2 threads sur 8 : les 6 autres attendraient.
+	*   - Des bandes horizontales ne suffisent pas non plus : la glu reste groupée dans 2 ou 3 bandes.
+	*   - Solution : de petites tuiles, prises à la demande par les threads (une tuile = un lot du pool).
+	*     Une zone chargée est coupée en plusieurs tuiles, donc partagée entre plusieurs threads.
+	*   - Une paire modifie DEUX grains : on utilise les tuiles en 4 couleurs de N1 (TileColoring.h),
+	*     avec la portée de la cohésion. Deux tuiles traitées en même temps n'ont aucun grain en commun.
 	*/
 	const float _minDistance = settings.radius * 2.0f;
 	const float _minDistanceSquared = _minDistance * _minDistance;
@@ -315,53 +320,72 @@ void ParticleSimulation::ApplyMaterialCohesion(CohesionGroup& _group, const Mate
 	const int _lastColumn = _group.grid.GetColumnCount() - 1;
 	const int _count = static_cast<int>(_group.indices.size());
 
-	
+	/* 1. Copie compacte des positions. Chaque rang n'écrit que SA case : parallèle sans risque */
 	_group.positions.resize(_count);
-	for (int _rank = 0; _rank < _count; ++_rank)
-	{
-		_group.positions[_rank] = particles[_group.indices[_rank]].position;
-	}
-
-	// Calculer sur la copie : mêmes paires, même ordre, mêmes opérations
-	for (int _rank = 0; _rank < _count; ++_rank)
-	{
-		sf::Vector2f& _position = _group.positions[_rank];
-		const int _cellX = _group.grid.CellX(_group.grid.CellOf(_rank));
-		const int _cellY = _group.grid.CellY(_group.grid.CellOf(_rank));
-		const int _firstX = max(_cellX - _cellReach, 0);
-		const int _lastX = min(_cellX + _cellReach, _lastColumn);
-
-		for (int _y = max(_cellY - _cellReach, 0); _y <= min(_cellY + _cellReach, _lastRow); ++_y)
+	pool->ParallelFor(_count, batchSize, [&](int, const int _begin, const int _end)
 		{
-			const int _slotBegin = _group.grid.CellBegin(_group.grid.CellAt(_firstX, _y));
-			const int _slotEnd = _group.grid.CellEnd(_group.grid.CellAt(_lastX, _y));
-			for (int _slot = _slotBegin; _slot < _slotEnd; ++_slot)
+			for (int _rank = _begin; _rank < _end; ++_rank)
 			{
-				const int _otherRank = _group.grid.ItemAt(_slot);
-				if (_otherRank <= _rank)
-				{
-					continue; // indices est croissant : comparer les rangs = comparer les indices
-				}
-				sf::Vector2f& _otherPosition = _group.positions[_otherRank];
+				_group.positions[_rank] = particles[_group.indices[_rank]].position;
+			}
+		});
 
-				const sf::Vector2f _delta = _otherPosition - _position;
-				const float _distanceSquared = _delta.x * _delta.x + _delta.y * _delta.y;
-				if (_distanceSquared < _reachSquared && _distanceSquared > _minDistanceSquared)
+	/*
+	* 2. Les paires, tuile par tuile, couleur par couleur. Attention aux deux numérotations :
+	* _rank est un rang dans la liste de la glu, PAS un numéro de particule (la table indices fait la traduction).
+	* Dans une tuile, l'ordre est toujours le même (ligne par ligne, rang par rang) : même résultat en mono et en multi.
+	*/
+	TileColoring::ForEachTile(*pool, _group.grid, _cellReach, settings.cohesionTileColumns, settings.cohesionTileRows, [&](const TileArea& _tile)
+		{
+			for (int _tileRow = _tile.firstRow; _tileRow <= _tile.lastRow; ++_tileRow)
+			{
+				/* Les cellules d'une ligne se suivent dans la grille : une seule boucle par ligne de la tuile */
+				const int _tileSlotEnd = _group.grid.CellEnd(_group.grid.CellAt(_tile.lastColumn, _tileRow));
+				for (int _tileSlot = _group.grid.CellBegin(_group.grid.CellAt(_tile.firstColumn, _tileRow)); _tileSlot < _tileSlotEnd; ++_tileSlot)
 				{
-					const float _distance = sqrt(_distanceSquared);
-					const sf::Vector2f _pull = _delta / _distance * (_strength * (_distance - _minDistance));
-					_position += _pull;
-					_otherPosition -= _pull;
+					const int _rank = _group.grid.ItemAt(_tileSlot);
+					sf::Vector2f& _position = _group.positions[_rank];
+					const int _cellX = _group.grid.CellX(_group.grid.CellOf(_rank));
+					const int _cellY = _group.grid.CellY(_group.grid.CellOf(_rank));
+					const int _firstX = max(_cellX - _cellReach, 0);
+					const int _lastX = min(_cellX + _cellReach, _lastColumn);
+
+					for (int _y = max(_cellY - _cellReach, 0); _y <= min(_cellY + _cellReach, _lastRow); ++_y)
+					{
+						const int _slotBegin = _group.grid.CellBegin(_group.grid.CellAt(_firstX, _y));
+						const int _slotEnd = _group.grid.CellEnd(_group.grid.CellAt(_lastX, _y));
+						for (int _slot = _slotBegin; _slot < _slotEnd; ++_slot)
+						{
+							const int _otherRank = _group.grid.ItemAt(_slot);
+							if (_otherRank <= _rank)
+							{
+								continue; // Chaque paire une seule fois
+							}
+							sf::Vector2f& _otherPosition = _group.positions[_otherRank];
+
+							const sf::Vector2f _delta = _otherPosition - _position;
+							const float _distanceSquared = _delta.x * _delta.x + _delta.y * _delta.y;
+							if (_distanceSquared < _reachSquared && _distanceSquared > _minDistanceSquared)
+							{
+								const float _distance = sqrt(_distanceSquared);
+								const sf::Vector2f _pull = _delta / _distance * (_strength * (_distance - _minDistance));
+								_position += _pull;
+								_otherPosition -= _pull; // L'autre grain est dans la tuile ou dans sa marge : aucun autre thread n'y touche
+							}
+						}
+					}
 				}
 			}
-		}
-	}
+		});
 
-	// Recopier dans les particules
-	for (int _rank = 0; _rank < _count; ++_rank)
-	{
-		particles[_group.indices[_rank]].position = _group.positions[_rank];
-	}
+	/* 3. Recopie dans les particules : chaque rang n'écrit que SA particule */
+	pool->ParallelFor(_count, batchSize, [&](int, const int _begin, const int _end)
+		{
+			for (int _rank = _begin; _rank < _end; ++_rank)
+			{
+				particles[_group.indices[_rank]].position = _group.positions[_rank];
+			}
+		});
 }
 
 void ParticleSimulation::KeepInWorld(Particle& _particle) const

@@ -46,7 +46,8 @@ public:
 	* _cellReach : jusqu'où (en cellules) le traitement d'une cellule va lire et écrire.
 	* _tileColumns, _tileRows : taille voulue d'une tuile, agrandie si la portée l'exige.
 	*/
-	static void ForEachTile(ThreadPool& _pool, const UniformGrid& _grid, const int _cellReach,
+	template <class Grid> // UniformGrid (grille de la glu) ou ParallelGrid (grille principale, T4) : mêmes fonctions de lecture
+	static void ForEachTile(ThreadPool& _pool, const Grid& _grid, const int _cellReach,
 		const int _tileColumns, const int _tileRows, const function<void(const TileArea&)>& _body)
 	{
 		/* La taille minimale est calculée ici : un mauvais réglage ne peut pas créer de data race */

@@ -61,4 +61,6 @@ struct SimulationSettings
 	float mouseRadius = 180.0f;
 	int tileColumns = 32;        // Taille d'une tuile de collisions, en cellules (agrandie si la portée l'exige)
 	int tileRows = 8;
+	int cohesionTileColumns = 16; // T3 : tuiles de cohésion, plus petites : la glu, groupée en haut, est coupée en beaucoup de morceaux
+	int cohesionTileRows = 8;
 };
