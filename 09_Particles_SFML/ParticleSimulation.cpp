@@ -226,7 +226,7 @@ void ParticleSimulation::SolveCollisions()
 					CollideWithNeighbours(_slot, _contacts);
 				}
 			}
-			stats.Merge(_contacts); // Un verrou par tuile, plus un par contact
+			stats.Merge(_contacts); // Un verrou par tuile, et non plus un par contact
 		});
 
 	/* 3. Recopie dans les particules, et on les garde dans la boîte. Chaque particule ne dépend que d'elle-même */
