@@ -19,7 +19,7 @@ enum class Material : uint32_t // 32 bits : pas d'octets de remplissage dans Par
 	// Nouveau matériau : l'ajouter ICI, puis augmenter materialCount et compléter la table "materials" plus bas
 };
 
-constexpr int materialCount = 3; // Nombre de valeurs dans Material
+constexpr int materialCount = 2; // Nombre de valeurs dans Material (Sand, Goo)
 
 /* Réglages propres à un matériau. strength = 0 : pas de cohésion pour ce matériau */
 struct MaterialSettings
@@ -63,6 +63,13 @@ struct SimulationSettings
 	float mouseForce = 6000.0f;  // Clic gauche : attire, clic droit : repousse
 	float mouseRadius = 180.0f;
 	float colorSpeed = 500.0f;   // Vitesse (pixels / s) à partir de laquelle une particule a sa couleur de mouvement
+
+	/*
+	* Découpage du travail en lots. Aucune de ces valeurs ne dépend du nombre de threads :
+	* le mono et le multi coupent au même endroit, donc donnent le même résultat.
+	*/
+	int integrateBatch = 2048;   // Particules par lot pour l'intégration
+	int particleBatch = 1024;    // Particules par lot pour la grille, les collisions et les sommets
 	int tileColumns = 32;        // Taille d'une tuile de collisions, en cellules (agrandie si la portée l'exige)
 	int tileRows = 8;
 };

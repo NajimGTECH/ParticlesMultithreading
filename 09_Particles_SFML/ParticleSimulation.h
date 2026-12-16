@@ -121,8 +121,5 @@ private:
 	* Le pool est créé une seule fois par SetThreading, pas à chaque frame.
 	*/
 	unique_ptr<ThreadPool> pool = make_unique<ThreadPool>(0);
-
-	/* Tailles des lots. Elles ne dépendent PAS du nombre de threads : mono et multi coupent au même endroit */
-	static constexpr int integrateBatchSize = 2048; // Intégration
-	static constexpr int batchSize = 1024;          // Grille et collisions
+	/* Les tailles des lots sont dans les réglages : settings.integrateBatch et settings.particleBatch */
 };

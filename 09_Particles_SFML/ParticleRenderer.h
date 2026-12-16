@@ -29,7 +29,6 @@ public:
 private:
 	static constexpr size_t verticesPerParticle = 6; // Un carré = deux triangles
 	static constexpr int colorLevels = 256;          // 256 niveaux par canal de couleur : plus fin ne se verrait pas
-	static constexpr int batchSize = 1024;           // Particules par lot : fixe, ne dépend pas du nombre de threads
 
 	/* Le dégradé repos -> mouvement d'un matériau, en colorLevels couleurs */
 	using ColorRamp = array<sf::Color, colorLevels>;

@@ -36,7 +36,7 @@ void ParticleRenderer::BuildVertices(const ParticleSimulation& _simulation, Thre
 	sf::Vertex* _output = &_vertices[0];
 
 	/* La particule i écrit dans les sommets 6i à 6i + 5 : chaque lot a sa propre zone, pas de verrou */
-	_pool.ParallelFor(static_cast<int>(_particles.size()), batchSize, [&](int, const int _begin, const int _end)
+	_pool.ParallelFor(static_cast<int>(_particles.size()), _settings.particleBatch, [&](int, const int _begin, const int _end)
 		{
 			ScopedZone _batchZone("BuildVerticesBatch");
 			for (int _index = _begin; _index < _end; ++_index)

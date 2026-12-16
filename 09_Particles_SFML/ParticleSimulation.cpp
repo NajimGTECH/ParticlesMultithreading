@@ -118,9 +118,9 @@ void ParticleSimulation::Integrate(const float _subDeltaTime, const MouseInput& 
 
 	/*
 	* Chaque particule ne lit et n'écrit QUE elle-même : on peut découper la boucle en lots indépendants.
-	* Les lots font toujours integrateBatchSize particules, quel que soit le nombre de threads.
+	* Les lots font toujours settings.integrateBatch particules, quel que soit le nombre de threads.
 	*/
-	pool->ParallelFor(static_cast<int>(particles.size()), integrateBatchSize, [&](const int, const int _begin, const int _end)
+	pool->ParallelFor(static_cast<int>(particles.size()), settings.integrateBatch, [&](const int, const int _begin, const int _end)
 	{
 		for (int _index = _begin; _index < _end; ++_index)
 		{
@@ -166,7 +166,7 @@ void ParticleSimulation::BuildGrid()
 	*/
 	const int _count = static_cast<int>(particles.size());
 	grid.Resize(_count);
-	pool->ParallelFor(_count, batchSize, [this](int, const int _begin, const int _end)
+	pool->ParallelFor(_count, settings.particleBatch, [this](int, const int _begin, const int _end)
 		{
 			for (int _index = _begin; _index < _end; ++_index)
 			{
@@ -201,7 +201,7 @@ void ParticleSimulation::SolveCollisions()
 	*/
 	const int _count = GetCount();
 	slotPositions.resize(_count);
-	pool->ParallelFor(_count, batchSize, [this](int, const int _begin, const int _end)
+	pool->ParallelFor(_count, settings.particleBatch, [this](int, const int _begin, const int _end)
 		{
 			for (int _slot = _begin; _slot < _end; ++_slot)
 			{
@@ -230,7 +230,7 @@ void ParticleSimulation::SolveCollisions()
 		});
 
 	/* 3. Recopie dans les particules, et on les garde dans la boîte. Chaque particule ne dépend que d'elle-même */
-	pool->ParallelFor(_count, batchSize, [this](int, const int _begin, const int _end)
+	pool->ParallelFor(_count, settings.particleBatch, [this](int, const int _begin, const int _end)
 		{
 			for (int _slot = _begin; _slot < _end; ++_slot)
 			{
