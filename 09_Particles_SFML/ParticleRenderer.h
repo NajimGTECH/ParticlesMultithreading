@@ -2,7 +2,7 @@
 
 #include <SFML/Graphics.hpp>
 
-#include <unordered_map>
+#include <array>
 
 #include "../Common/SfmlHud.h"
 #include "../Common/ThreadPool.h"
@@ -13,17 +13,25 @@ using namespace std;
 
 /*
 * Fabrique les sommets à dessiner : deux triangles colorés par particule.
-* La couleur dépend de la vitesse : bleu (sable) ou vert (glu) au repos, orange en mouvement.
+* La couleur dépend de la vitesse : couleur de repos du matériau (bleu, vert), orange en mouvement.
 * Le rendu lui-même (window.draw) reste sur le thread principal : SFML l'exige.
+*
+* Cette classe n'a AUCUNE donnée membre : plusieurs threads peuvent l'utiliser en même temps sans risque.
+* (Au départ : un cache de couleurs "mutable", rempli au fil de l'eau dans une méthode const.
+* Deux threads qui ajoutent en même temps dans la même unordered_map peuvent la casser.
+* Maintenant : une table remplie AVANT les lots, puis seulement lue. Lire à plusieurs est sans danger.)
 */
 class ParticleRenderer
 {
 public:
-    void BuildVertices(const ParticleSimulation& _simulation, ThreadPool& _pool, sf::VertexArray& _vertices, FrameProfile& _profile) const;
+	void BuildVertices(const ParticleSimulation& _simulation, ThreadPool& _pool, sf::VertexArray& _vertices, FrameProfile& _profile) const;
 
 private:
-	sf::Color SpeedColor(const float _speed, const Material _material) const;
+	static constexpr size_t verticesPerParticle = 6; // Un carré = deux triangles
+	static constexpr int colorLevels = 256;          // 256 niveaux par canal de couleur : plus fin ne se verrait pas
+	static constexpr int batchSize = 1024;           // Particules par lot : fixe, ne dépend pas du nombre de threads
 
-	/* Les couleurs déjà calculées, par vitesse arrondie : on ne refait pas le calcul à chaque particule */
-	mutable unordered_map<int, sf::Color> colorCache;
+	/* Le dégradé repos -> mouvement d'un matériau, en colorLevels couleurs */
+	using ColorRamp = array<sf::Color, colorLevels>;
+	static ColorRamp MakeRamp(const MaterialSettings& _material);
 };

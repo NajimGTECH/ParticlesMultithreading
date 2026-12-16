@@ -1,5 +1,6 @@
 #pragma once
 
+#include <SFML/Graphics/Color.hpp>
 #include <SFML/System/Vector2.hpp>
 
 #include <cstdint>
@@ -25,6 +26,8 @@ struct MaterialSettings
 {
 	float cohesionReach = 0.0f;    // Portée de la cohésion, en diamètres
 	float cohesionStrength = 0.0f; // Part de l'écart corrigée à chaque sous-pas
+	sf::Color restColor;           // Couleur au repos
+	sf::Color movingColor;         // Couleur à pleine vitesse (voir SimulationSettings::colorSpeed)
 };
 
 struct Particle
@@ -54,11 +57,12 @@ struct SimulationSettings
 	/* Une ligne par matériau, dans l'ordre de l'enum Material. Les grains d'un même matériau s'attirent entre eux */
 	MaterialSettings materials[materialCount] =
 	{
-		{ 0.0f, 0.0f },    // Sand : pas de cohésion
-		{ 1.6f, 0.015f },  // Goo
+		{ 0.0f, 0.0f, sf::Color(60, 150, 255), sf::Color(255, 130, 60) },   // Sand : pas de cohésion, bleu
+		{ 1.6f, 0.015f, sf::Color(80, 200, 110), sf::Color(255, 130, 60) }, // Goo : vert
 	};
 	float mouseForce = 6000.0f;  // Clic gauche : attire, clic droit : repousse
 	float mouseRadius = 180.0f;
+	float colorSpeed = 500.0f;   // Vitesse (pixels / s) à partir de laquelle une particule a sa couleur de mouvement
 	int tileColumns = 32;        // Taille d'une tuile de collisions, en cellules (agrandie si la portée l'exige)
 	int tileRows = 8;
 };
