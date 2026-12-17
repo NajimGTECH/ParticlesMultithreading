@@ -4,6 +4,7 @@
 #include <SFML/System/Vector2.hpp>
 
 #include <cstdint>
+#include <vector>
 
 /*
 * ============================================================
@@ -11,30 +12,29 @@
 * ============================================================
 */
 
-enum class Material : uint32_t // 32 bits : pas d'octets de remplissage dans Particle (l'empreinte lit tous les octets)
-{
-	Sand = 0,
-	Goo = 1,
-
-	// Nouveau matériau : l'ajouter ICI, puis augmenter materialCount et compléter la table "materials" plus bas
-};
-
-constexpr int materialCount = 2; // Nombre de valeurs dans Material (Sand, Goo)
-
-/* Réglages propres à un matériau. strength = 0 : pas de cohésion pour ce matériau */
+/*
+* Tout ce qui décrit UN matériau. Un nouveau matériau = une ligne de plus dans SimulationSettings::materials,
+* rien d'autre à toucher. Les valeurs par défaut ci-dessous donnent un grain « normal », sans cohésion :
+* une ligne n'a besoin de préciser que ce qui change.
+*/
 struct MaterialSettings
 {
-	float cohesionReach = 0.0f;    // Portée de la cohésion, en diamètres
-	float cohesionStrength = 0.0f; // Part de l'écart corrigée à chaque sous-pas
-	sf::Color restColor;           // Couleur au repos
-	sf::Color movingColor;         // Couleur à pleine vitesse (voir SimulationSettings::colorSpeed)
+	const char* name = "";         // Pour s'y retrouver dans la liste (le calcul ne s'en sert pas)
+	float share = 1.0f;            // Part des particules créées. Relative : des parts 9 et 1 donnent 90 % et 10 %
+
+	sf::Color restColor = sf::Color(200, 200, 200); // Couleur au repos
+	sf::Color movingColor = sf::Color(255, 130, 60); // Couleur à pleine vitesse (voir SimulationSettings::colorSpeed)
+
+	float gravityScale = 1.0f;     // Poids : la gravité de ce matériau = SimulationSettings::gravity * gravityScale
+	float cohesionReach = 0.0f;    // Portée de la cohésion, en diamètres. Les grains d'un même matériau s'attirent entre eux
+	float cohesionStrength = 0.0f; // Part de l'écart corrigée à chaque sous-pas. 0 : pas de cohésion (et rien n'est calculé)
 };
 
 struct Particle
 {
 	sf::Vector2f position;
 	sf::Vector2f previousPosition; // Verlet : la vitesse est (position - previousPosition) / dt
-	Material material = Material::Sand;
+	uint32_t material = 0;         // Numéro de la ligne dans SimulationSettings::materials. 32 bits : pas d'octets de remplissage (l'empreinte lit tous les octets)
 };
 
 struct MouseInput
@@ -52,14 +52,27 @@ struct SimulationSettings
 	int substeps = 8;            // Plus de sous-pas = des piles plus stables, mais 8 fois le travail
 	float damping = 0.999f;      // Frottement de l'air
 	float turbulence = 60.0f;    // Agitation aléatoire (pixels / s²), pour que les tas ne soient pas trop réguliers
-	float gooFraction = 0.25f;   // Le premier quart des particules créées est de la glu
 
-	/* Une ligne par matériau, dans l'ordre de l'enum Material. Les grains d'un même matériau s'attirent entre eux */
-	MaterialSettings materials[materialCount] =
+	/*
+	* LES MATÉRIAUX : une ligne par matériau (voir MaterialSettings pour chaque champ).
+	* La liste se lit du FOND du tas vers le DESSUS : les particules sont créées en haut de la boîte, en lignes,
+	* en commençant par le DERNIER matériau de la liste. Il tombe en dernier et finit sur le dessus.
+	* Le premier matériau reçoit aussi les particules qui restent après les arrondis.
+	* Pour ajouter un matériau : ajouter une ligne, par exemple
+	*     { .name = "Gravier", .share = 0.2f, .restColor = sf::Color(150, 140, 130), .gravityScale = 1.5f },
+	* (avec les { .champ = valeur }, l'ordre des champs doit suivre celui de MaterialSettings ; les autres gardent leur valeur par défaut)
+	*/
+	std::vector<MaterialSettings> materials =
 	{
-		{ 0.0f, 0.0f, sf::Color(60, 150, 255), sf::Color(255, 130, 60) },   // Sand : pas de cohésion, bleu
-		{ 1.6f, 0.015f, sf::Color(80, 200, 110), sf::Color(255, 130, 60) }, // Goo : vert
+		{ .name = "Sable", .share = 0.9f, .restColor = sf::Color(60, 150, 255) },
+		{ .name = "Glu", .share = 0.1f, .restColor = sf::Color(80, 200, 110), .cohesionReach = 1.6f, .cohesionStrength = 0.015f },
 	};
+
+	/* Apparition des particules (AddParticles) */
+	float spawnGap = 0.5f;       // Espace entre deux particules créées côte à côte (et avec le mur), en pixels
+	float spawnJitter = 0.2f;    // Décalage aléatoire de la position de départ, en pixels (+/-)
+	float spawnSpeed = 0.5f;     // Vitesse de départ aléatoire, en pixels par sous-pas (+/-)
+
 	float mouseForce = 6000.0f;  // Clic gauche : attire, clic droit : repousse
 	float mouseRadius = 180.0f;
 	float colorSpeed = 500.0f;   // Vitesse (pixels / s, mesurée sur la frame affichée) à partir de laquelle une particule a sa couleur de mouvement

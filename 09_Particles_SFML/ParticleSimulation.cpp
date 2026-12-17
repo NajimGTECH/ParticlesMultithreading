@@ -2,11 +2,17 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 ParticleSimulation::ParticleSimulation(const SimulationSettings& _settings, const unsigned int _seed)
 	: settings(_settings), seed(_seed), random(_seed), stats(_settings.radius)
 {
+	if (settings.materials.empty())
+	{
+		settings.materials.push_back(MaterialSettings()); // Liste vide : un matériau par défaut plutôt qu'un plantage
+	}
 	grid.Configure(settings.worldWidth, settings.worldHeight, settings.radius * 2.0f);
+	cohesionGroups.resize(settings.materials.size());
 	for (CohesionGroup& _group : cohesionGroups)
 	{
 		_group.grid.Configure(settings.worldWidth, settings.worldHeight, settings.radius * 2.0f);
@@ -31,25 +37,48 @@ void ParticleSimulation::AddParticles(const int _count)
 	/*
 	* Les nouvelles particules apparaissent en haut, rangées en lignes SANS se chevaucher :
 	* deux particules créées l'une sur l'autre se repousseraient violemment et tout exploserait.
-	* Les premières lignes créées sont de la glu, le reste du sable.
+	* Les matériaux sont créés dans l'ordre INVERSE de la liste : les premières lignes (en haut) sont du dernier
+	* matériau, qui finit donc sur le dessus du tas. Chacun reçoit sa part (share) des _count particules.
 	*/
-	const float _spacing = settings.radius * 2.0f + 0.5f;
+	const float _spacing = settings.radius * 2.0f + settings.spawnGap;
 	const int _columns = static_cast<int>((settings.worldWidth - settings.radius * 2.0f) / _spacing);
 	const int _rows = static_cast<int>(settings.worldHeight / _spacing);
-	const int _gooCount = static_cast<int>(_count * settings.gooFraction);
-	uniform_real_distribution<float> _jitter(-0.2f, 0.2f);
-	uniform_real_distribution<float> _speed(-0.5f, 0.5f);
+	uniform_real_distribution<float> _jitter(-settings.spawnJitter, settings.spawnJitter);
+	uniform_real_distribution<float> _speed(-settings.spawnSpeed, settings.spawnSpeed);
+
+	/* Parts relatives : on divise par leur somme (en double, pour que les arrondis ne dépendent pas de l'ordre de la liste) */
+	double _totalShare = 0.0;
+	for (const MaterialSettings& _line : settings.materials)
+	{
+		_totalShare += max(_line.share, 0.0f);
+	}
+	_totalShare = max(_totalShare, numeric_limits<double>::min()); // Toutes les parts à 0 : tout va au premier matériau
+
+	/* _materialEnd : numéro (dans cet appel) de la première particule qui n'est plus du matériau _material */
+	int _material = MaterialCount() - 1;
+	double _sharesSoFar = 0.0;
+	const auto _nextMaterialEnd = [&]()
+		{
+			_sharesSoFar += max(settings.materials[_material].share, 0.0f);
+			return _material == 0 ? _count : static_cast<int>(_count * (_sharesSoFar / _totalShare)); // Le premier prend le reste
+		};
+	int _materialEnd = _nextMaterialEnd();
 
 	for (int _index = 0; _index < _count; ++_index)
 	{
+		while (_index >= _materialEnd)
+		{
+			--_material;
+			_materialEnd = _nextMaterialEnd();
+		}
 		const int _column = _index % _columns;
 		const int _row = (_index / _columns) % _rows;
 		Particle _particle;
-		_particle.position = { settings.radius + 0.5f + _column * _spacing + _jitter(random), settings.radius + 0.5f + _row * _spacing + _jitter(random) };
+		_particle.position = { settings.radius + settings.spawnGap + _column * _spacing + _jitter(random), settings.radius + settings.spawnGap + _row * _spacing + _jitter(random) };
 		_particle.previousPosition = _particle.position - sf::Vector2f(_speed(random), _speed(random));
-		_particle.material = _index < _gooCount ? Material::Goo : Material::Sand;
+		_particle.material = static_cast<uint32_t>(_material);
 		/* Le matériau ne change jamais : on range le grain dans le groupe de son matériau, une fois pour toutes */
-		cohesionGroups[static_cast<int>(_particle.material)].indices.push_back(static_cast<int>(particles.size()));
+		cohesionGroups[_material].indices.push_back(static_cast<int>(particles.size()));
 		particles.push_back(_particle);
 		frameStartPositions.push_back(_particle.position); // Pas encore bougé : au repos à l'écran jusqu'à la prochaine frame
 	}
@@ -146,7 +175,7 @@ void ParticleSimulation::Integrate(const float _subDeltaTime, const MouseInput& 
 		for (int _index = _begin; _index < _end; ++_index)
 		{
 			Particle& _particle = particles[_index];
-			sf::Vector2f _acceleration(0.0f, settings.gravity);
+			sf::Vector2f _acceleration(0.0f, settings.gravity * settings.materials[_particle.material].gravityScale);
 
 			/* Turbulence : ne dépend que de la graine, du sous-pas et du NUMÉRO de la particule, jamais de l'ordre de calcul */
 			const sf::Vector2f _kick = _noise.Sample(_index);
@@ -188,11 +217,11 @@ void ParticleSimulation::BuildGrid()
 	grid.Build(*pool, GetCount(), settings.gridBatch, [this](const int _index) { return particles[_index].position; });
 
 	/* Une grille par matériau collant : MÊME cellule que la grille principale (calculée ici, avant les collisions) */
-	for (int _material = 0; _material < materialCount; ++_material)
+	for (int _material = 0; _material < MaterialCount(); ++_material)
 	{
 		if (!HasCohesion(_material))
 		{
-			continue; // Pas de cohésion (le sable) : inutile de construire sa grille
+			continue; // Pas de cohésion (le sable par exemple) : inutile de construire sa grille
 		}
 		CohesionGroup& _group = cohesionGroups[_material];
 		const int _groupCount = static_cast<int>(_group.indices.size());
@@ -321,7 +350,7 @@ void ParticleSimulation::CollideWithNeighbours(const int _slot, ContactBatch& _c
 void ParticleSimulation::ApplyCohesion()
 {
 	/* Chaque matériau collant attire les grains du MÊME matériau. Les matériaux sont traités l'un après l'autre */
-	for (int _material = 0; _material < materialCount; ++_material)
+	for (int _material = 0; _material < MaterialCount(); ++_material)
 	{
 		if (HasCohesion(_material))
 		{

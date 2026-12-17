@@ -26,10 +26,11 @@ void ParticleRenderer::BuildVertices(const ParticleSimulation& _simulation, Thre
 	* Les dégradés sont remplis ICI, sur un seul thread, avant les lots. Ensuite les lots ne font que les lire.
 	* 256 couleurs par matériau : c'est presque gratuit, et on ne calcule plus aucune couleur par particule.
 	*/
-	array<ColorRamp, materialCount> _ramps;
-	for (int _material = 0; _material < materialCount; ++_material)
+	vector<ColorRamp> _ramps; // Un dégradé par ligne de la liste des matériaux
+	_ramps.reserve(_settings.materials.size());
+	for (const MaterialSettings& _material : _settings.materials)
 	{
-		_ramps[_material] = MakeRamp(_settings.materials[_material]);
+		_ramps.push_back(MakeRamp(_material));
 	}
 	const float _levelsPerSpeed = (colorLevels - 1) / _settings.colorSpeed;
 
@@ -53,7 +54,7 @@ void ParticleRenderer::BuildVertices(const ParticleSimulation& _simulation, Thre
 				const sf::Vector2f _velocity = (_particle.position - _frameStart[_index]) / _deltaTime;
 				const float _speed = sqrt(_velocity.x * _velocity.x + _velocity.y * _velocity.y);
 				const int _level = static_cast<int>(min(_speed * _levelsPerSpeed, colorLevels - 1.0f));
-				const sf::Color _color = _ramps[static_cast<int>(_particle.material)][_level];
+				const sf::Color _color = _ramps[_particle.material][_level];
 
 				const float _left = _particle.position.x - _radius;
 				const float _right = _particle.position.x + _radius;
