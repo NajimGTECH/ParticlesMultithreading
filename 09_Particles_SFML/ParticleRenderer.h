@@ -14,6 +14,9 @@ using namespace std;
 /*
 * Fabrique les sommets à dessiner : deux triangles colorés par particule.
 * La couleur dépend de la vitesse : couleur de repos du matériau (bleu, vert), orange en mouvement.
+* La vitesse est celle qu'on VOIT : le déplacement depuis le début de la frame, divisé par la durée de la frame.
+* (Au départ : le déplacement pendant le dernier sous-pas. Les grains qui vibrent sur place, sans bouger d'une image
+* à l'autre, apparaissaient orange : le tas au repos « scintillait ».)
 * Le rendu lui-même (window.draw) reste sur le thread principal : SFML l'exige.
 *
 * Cette classe n'a AUCUNE donnée membre : plusieurs threads peuvent l'utiliser en même temps sans risque.

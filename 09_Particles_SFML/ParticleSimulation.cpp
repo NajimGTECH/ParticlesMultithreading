@@ -18,6 +18,7 @@ void ParticleSimulation::Reset(const int _count)
 	random.seed(seed); // Même graine = même scène : indispensable pour comparer mono et multi
 	substepCounter = 0; // Sinon deux simulations « identiques » n'auraient plus le même bruit
 	particles.clear();
+	frameStartPositions.clear();
 	for (CohesionGroup& _group : cohesionGroups)
 	{
 		_group.indices.clear();
@@ -50,6 +51,7 @@ void ParticleSimulation::AddParticles(const int _count)
 		/* Le matériau ne change jamais : on range le grain dans le groupe de son matériau, une fois pour toutes */
 		cohesionGroups[static_cast<int>(_particle.material)].indices.push_back(static_cast<int>(particles.size()));
 		particles.push_back(_particle);
+		frameStartPositions.push_back(_particle.position); // Pas encore bougé : au repos à l'écran jusqu'à la prochaine frame
 	}
 }
 
@@ -87,7 +89,21 @@ void ParticleSimulation::Step(const float _deltaTime, const MouseInput& _mouse, 
 	*/
 	const float _subDeltaTime = _deltaTime / settings.substeps;
 	lastSubDeltaTime = _subDeltaTime;
+	lastDeltaTime = _deltaTime;
 	stats.Reset();
+
+	/*
+	* Les positions au début de la frame, pour la couleur (voir ParticleRenderer). Chaque particule n'écrit que SA case.
+	* Ne sert qu'à l'affichage : la physique ne les lit jamais, l'empreinte ne les compte pas.
+	*/
+	frameStartPositions.resize(particles.size());
+	pool->ParallelFor(GetCount(), settings.particleBatch, [this](int, const int _begin, const int _end)
+		{
+			for (int _index = _begin; _index < _end; ++_index)
+			{
+				frameStartPositions[_index] = particles[_index].position;
+			}
+		});
 
 	for (int _substep = 0; _substep < settings.substeps; ++_substep)
 	{

@@ -62,7 +62,7 @@ struct SimulationSettings
 	};
 	float mouseForce = 6000.0f;  // Clic gauche : attire, clic droit : repousse
 	float mouseRadius = 180.0f;
-	float colorSpeed = 500.0f;   // Vitesse (pixels / s) à partir de laquelle une particule a sa couleur de mouvement
+	float colorSpeed = 500.0f;   // Vitesse (pixels / s, mesurée sur la frame affichée) à partir de laquelle une particule a sa couleur de mouvement
 
 	/*
 	* Découpage du travail en lots. Aucune de ces valeurs ne dépend du nombre de threads :

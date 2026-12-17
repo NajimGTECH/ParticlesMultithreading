@@ -63,6 +63,21 @@ public:
 		return lastSubDeltaTime;
 	}
 
+	/*
+	* Pour la couleur : où était chaque particule au début de la dernière frame, et la durée de cette frame.
+	* (position - GetFrameStartPositions()[i]) / GetLastDeltaTime() = la vitesse VUE à l'écran.
+	* Toujours de la même taille que GetParticles() (Reset et AddParticles la tiennent à jour).
+	*/
+	const vector<sf::Vector2f>& GetFrameStartPositions() const
+	{
+		return frameStartPositions;
+	}
+
+	float GetLastDeltaTime() const
+	{
+		return lastDeltaTime;
+	}
+
 	string GetStatsLine() const
 	{
 		return stats.GetLine();
@@ -94,6 +109,8 @@ private:
 	uint64_t substepCounter = 0; // T1 : numéro du sous-pas depuis Reset, une des entrées du bruit de turbulence
 	vector<Particle> particles;
 	float lastSubDeltaTime = 1.0f / 480.0f;
+	float lastDeltaTime = 1.0f / 60.0f;
+	vector<sf::Vector2f> frameStartPositions; // Position de chaque particule au début de la dernière frame (pour la couleur)
 	ContactStats stats;
 	ParallelGrid grid; // Taille de cellule = diamètre : deux particules en contact sont dans des cellules voisines. T4 : construite en parallèle
 	vector<sf::Vector2f> slotPositions; // Les positions dans l'ordre de la grille, le temps des collisions

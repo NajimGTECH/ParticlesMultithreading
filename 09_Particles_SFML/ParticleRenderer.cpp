@@ -11,7 +11,8 @@ void ParticleRenderer::BuildVertices(const ParticleSimulation& _simulation, Thre
 	const vector<Particle>& _particles = _simulation.GetParticles();
 	const SimulationSettings& _settings = _simulation.GetSettings();
 	const float _radius = _settings.radius;
-	const float _subDeltaTime = _simulation.GetLastSubDeltaTime();
+	const vector<sf::Vector2f>& _frameStart = _simulation.GetFrameStartPositions();
+	const float _deltaTime = _simulation.GetLastDeltaTime();
 
 	/* Le redimensionnement peut déplacer le tableau en mémoire : on le fait AVANT de lancer les lots */
 	_vertices.setPrimitiveType(sf::PrimitiveType::Triangles);
@@ -42,7 +43,14 @@ void ParticleRenderer::BuildVertices(const ParticleSimulation& _simulation, Thre
 			for (int _index = _begin; _index < _end; ++_index)
 			{
 				const Particle& _particle = _particles[_index];
-				const sf::Vector2f _velocity = (_particle.position - _particle.previousPosition) / _subDeltaTime;
+				/*
+				* La vitesse VUE : le déplacement pendant la frame affichée (8 sous-pas), pas pendant le dernier sous-pas.
+				* Un grain coincé entre ses voisines peut faire un aller-retour de 0,6 px à chaque sous-pas (~300 px/s) :
+				* après un nombre pair de sous-pas il est revenu à sa place, l'image ne bouge pas. Mesurée sur un seul
+				* sous-pas, sa vitesse le colorait en orange : des grains qui « scintillent » dans un tas au repos.
+				* Pour un grain qui tombe ou qui roule, les deux mesures donnent la même vitesse.
+				*/
+				const sf::Vector2f _velocity = (_particle.position - _frameStart[_index]) / _deltaTime;
 				const float _speed = sqrt(_velocity.x * _velocity.x + _velocity.y * _velocity.y);
 				const int _level = static_cast<int>(min(_speed * _levelsPerSpeed, colorLevels - 1.0f));
 				const sf::Color _color = _ramps[static_cast<int>(_particle.material)][_level];
