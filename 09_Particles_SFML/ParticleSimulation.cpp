@@ -209,18 +209,38 @@ void ParticleSimulation::SolveCollisions()
 	* 2. Les paires, tuile par tuile. Une particule ne touche que les cellules voisines (portée 1 cellule) :
 	*    des tuiles de même couleur peuvent être traitées en même temps (voir TileColoring.h).
 	*    Chaque tuile compte ses contacts dans SON lot, sans verrou, puis le fusionne une seule fois.
+	*
+	*    L'ORDRE compte pour la physique : on corrige les contacts une seule fois par sous-pas, chaque correction
+	*    utilisant les positions déjà corrigées (et avec Verlet, une correction de position devient une vitesse).
+	*    Parcourues dans l'ordre de la grille (ligne par ligne, cellule par cellule), les corrections se propagent
+	*    toujours dans le même sens à travers le tas : il ne se pose jamais, les grains repartent en « petites explosions ».
+	*    Dans chaque tuile, on traite donc les grains par NUMÉRO croissant, comme le code d'origine.
+	*    L'ordre ne dépend toujours que des numéros et des tuiles, jamais des threads : mono == multi.
 	*/
 	TileColoring::ForEachTile(*pool, grid, 1, settings.tileColumns, settings.tileRows, [this](const TileArea& _tile)
 		{
-			ContactBatch _contacts = stats.MakeBatch();
+			/*
+			* Les grains de la tuile, rangés par numéro. Une clé = numéro (32 bits du haut) + case (32 bits du bas) :
+			* trier les clés range par numéro, sans relire la grille à chaque comparaison.
+			* Un tableau par thread, réutilisé d'une tuile à l'autre : pas d'allocation.
+			*/
+			thread_local vector<uint64_t> _tileKeys;
+			_tileKeys.clear();
 			for (int _y = _tile.firstRow; _y <= _tile.lastRow; ++_y)
 			{
 				/* Les cellules d'une ligne se suivent dans la grille : une seule boucle par ligne de la tuile */
 				const int _slotEnd = grid.CellEnd(grid.CellAt(_tile.lastColumn, _y));
 				for (int _slot = grid.CellBegin(grid.CellAt(_tile.firstColumn, _y)); _slot < _slotEnd; ++_slot)
 				{
-					CollideWithNeighbours(_slot, _contacts);
+					_tileKeys.push_back(static_cast<uint64_t>(grid.ItemAt(_slot)) << 32 | static_cast<uint32_t>(_slot));
 				}
+			}
+			sort(_tileKeys.begin(), _tileKeys.end());
+
+			ContactBatch _contacts = stats.MakeBatch();
+			for (const uint64_t _key : _tileKeys)
+			{
+				CollideWithNeighbours(static_cast<int>(_key & 0xFFFFFFFFu), _contacts);
 			}
 			stats.Merge(_contacts); // Un verrou par tuile, et non plus un par contact
 		});

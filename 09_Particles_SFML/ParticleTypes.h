@@ -71,8 +71,15 @@ struct SimulationSettings
 	int integrateBatch = 2048;   // Particules par lot pour l'intégration
 	int particleBatch = 1024;    // Particules par lot pour les collisions, la cohésion et les sommets
 	int gridBatch = 2048;        // T4 : particules par lot pour le tri de la grille. Un jeu de compteurs par lot : pas trop de lots
-	int tileColumns = 32;        // Taille d'une tuile de collisions, en cellules (agrandie si la portée l'exige)
-	int tileRows = 8;
+	/*
+	* Taille d'une tuile de collisions, en cellules (agrandie si la portée l'exige).
+	* Un grain qui passe d'une tuile à l'autre change de place dans l'ordre des corrections : le long des frontières,
+	* le sable s'agite 2 à 3 fois plus. 32 x 32 plutôt que 32 x 8 : 2 fois moins de frontières, le tas au repos
+	* scintille autant que dans le code d'origine (162 grains contre 155 ; 264 avec 32 x 8), pour environ 7 % de temps
+	* en plus à 8 et 16 threads. Plus grand (64 x 32), les threads manquent de tuiles quand le tas est en bas : +48 %.
+	*/
+	int tileColumns = 32;
+	int tileRows = 32;
 	int cohesionTileColumns = 16; // T3 : tuiles de cohésion, plus petites : la glu, groupée en haut, est coupée en beaucoup de morceaux
 	int cohesionTileRows = 8;
 };
