@@ -20,7 +20,7 @@ Un menu s'affiche dans la console ; les mêmes modes existent en argument :
 | Argument | Ce qu'il fait |
 |---|---|
 | (aucun) | menu dans la console |
-| `--test` | compare le mono à 2, 3, 8, 16 threads (et ceux de la machine) pendant 300 frames : doit afficher `TEST OK` |
+| `--test` | compare le mono à 2, 3 et 8 threads et au nombre de threads de la machine, à chaque frame, pendant 300 frames (2 000 grains ajoutés en route) : doit afficher `TEST OK` |
 | `--bench` | 60 000 particules à 1, 2, 4 et 8 threads, résultats dans `Resultats/bench_particules.csv` |
 | `--capture` | capture d'écran au bout de 120 frames, puis ferme |
 
@@ -42,7 +42,7 @@ Une frame = 8 sous-pas. Chaque sous-pas :
 
 1. **Intégration** (Verlet) : gravité, turbulence, souris.
 2. **Grille** : les particules sont rangées dans une grille (cellule = un diamètre), pour ne tester que les voisines.
-3. **Collisions** : deux grains qui se chevauchent sont écartés, avec du frottement ; puis on les garde dans la boîte.
+3. **Collisions** : deux grains qui se chevauchent sont écartés ; puis on les garde dans la boîte.
 4. **Cohésion** : les grains d'un matériau collant (la glu) s'attirent.
 
 Une fois par frame, on construit les sommets (un carré coloré par grain : couleur de repos, orange quand il bouge) et on dessine.
@@ -98,15 +98,16 @@ std::vector<MaterialSettings> materials =
 | `restColor` | gris | couleur au repos |
 | `movingColor` | orange | couleur à pleine vitesse (`colorSpeed`) |
 | `gravityScale` | `1` | poids : gravité × ce facteur |
-| `friction` | `0.5` | frottement entre grains ; 0 = glisse comme un liquide |
 | `cohesionReach` | `0` | portée de l'attraction entre grains du même matériau, en diamètres |
 | `cohesionStrength` | `0` | force de cette attraction ; 0 = pas de cohésion (rien n'est calculé) |
 
 Les champs se donnent dans cet ordre ; ceux qu'on omet gardent leur valeur par défaut.
 La liste se lit **du fond du tas vers le dessus** : le dernier matériau est créé en haut et finit sur le dessus.
 
-Les autres réglages sont dans la même structure : gravité, sous-pas, turbulence, frottement des murs, souris
-(`mouseForce`, `mouseRadius`, `mouseCore`, `mouseDamping`), apparition des grains, tailles des lots et des tuiles.
+Les autres réglages sont dans la même structure : gravité, sous-pas, turbulence, frottement de l'air (`damping`),
+souris (`mouseForce`, `mouseRadius`), vitesse de la couleur (`colorSpeed`), apparition des grains (`spawnGap`,
+`spawnJitter`, `spawnSpeed`), tailles des lots (`integrateBatch`, `particleBatch`, `gridBatch`) et des tuiles
+(`tileColumns`, `tileRows`, `cohesionTileColumns`, `cohesionTileRows`).
 Ceux du programme (nombre de particules, test, bench, capture) sont dans `ParticleAppSettings.h`.
 
 Après toute modification : relancer `--test` (le mono et le multi doivent rester identiques) et `--bench`.
