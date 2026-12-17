@@ -24,8 +24,6 @@ using namespace std;
 *       0 1 0 1 0      Si une tuile fait au moins 2 x la portée, les marges de deux tuiles de même couleur
 *       2 3 2 3 2      ne se touchent pas : on peut les traiter en même temps.
 *
-* Pourquoi pas 2 couleurs (damier) ? Deux tuiles en diagonale auraient la même couleur et se toucheraient par un coin.
-*
 * Pour chaque couleur : toutes ses tuiles en parallèle, puis on attend la fin (barrière), puis la couleur suivante.
 * Le résultat ne dépend pas du nombre de threads : l'ordre des couleurs est fixe, l'ordre dans une tuile aussi,
 * et deux tuiles traitées en même temps n'ont aucune particule en commun.
@@ -46,7 +44,8 @@ public:
 	* _cellReach : jusqu'où (en cellules) le traitement d'une cellule va lire et écrire.
 	* _tileColumns, _tileRows : taille voulue d'une tuile, agrandie si la portée l'exige.
 	*/
-	static void ForEachTile(ThreadPool& _pool, const UniformGrid& _grid, const int _cellReach,
+	template <class Grid> // UniformGrid (grille de la glu) ou ParallelGrid (grille principale, T4) : mêmes fonctions de lecture
+	static void ForEachTile(ThreadPool& _pool, const Grid& _grid, const int _cellReach,
 		const int _tileColumns, const int _tileRows, const function<void(const TileArea&)>& _body)
 	{
 		/* La taille minimale est calculée ici : un mauvais réglage ne peut pas créer de data race */

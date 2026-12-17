@@ -10,6 +10,7 @@
 #include "../Common/ThreadPool.h"
 #include "../Common/UniformGrid.h"
 #include "ContactStats.h"
+#include "ParallelGrid.h"
 #include "ParticleTypes.h"
 #include "TileColoring.h"
 #include "TurbulenceNoise.h"
@@ -94,7 +95,7 @@ private:
 	vector<Particle> particles;
 	float lastSubDeltaTime = 1.0f / 480.0f;
 	ContactStats stats;
-	UniformGrid grid; // Taille de cellule = diamètre : deux particules en contact sont dans des cellules voisines
+	ParallelGrid grid; // Taille de cellule = diamètre : deux particules en contact sont dans des cellules voisines. T4 : construite en parallèle
 	vector<sf::Vector2f> slotPositions; // Les positions dans l'ordre de la grille, le temps des collisions
 
 	/*
@@ -119,10 +120,8 @@ private:
 	* T1 : le pool qui exécute les boucles parallèles. 0 worker en mono : tout s'exécute sur le thread appelant.
 	* unique_ptr : un ThreadPool ne se copie pas et ne se déplace pas, on le recrée quand le nombre de threads change.
 	* Le pool est créé une seule fois par SetThreading, pas à chaque frame.
+	* T2 : il a threadCount - 1 workers, car le thread principal prend aussi des lots.
 	*/
 	unique_ptr<ThreadPool> pool = make_unique<ThreadPool>(0);
-
-	/* Tailles des lots. Elles ne dépendent PAS du nombre de threads : mono et multi coupent au même endroit */
-	static constexpr int integrateBatchSize = 2048; // Intégration
-	static constexpr int batchSize = 1024;          // Grille et collisions
+	/* Les tailles des lots sont dans les réglages : settings.integrateBatch, settings.particleBatch et settings.gridBatch */
 };
