@@ -10,6 +10,16 @@ quel que soit le nombre de threads. Le sujet de départ est dans [Sujet_1_Partic
 | Version actuelle | 87,6 ms | **16,5 ms** (x5,3 par rapport à 1 thread, x6,8 par rapport au départ) |
 
 Mesuré sur un AMD Ryzen 7 5700G (8 cœurs / 16 threads).
+Sur un Ryzen 7 9800X3D (8 cœurs / 16 threads), même bench : 81,0 ms au départ, **12,7 ms** à 8 threads (avec 25 % de glu comme au départ).
+
+![Graphe du bench](09_Particles_SFML/Resultats/graphe_bench.png)
+
+**Record au défi (touche C) : 77 551 particules à 60 FPS** (Ryzen 7 9800X3D, Release, mode multi, 16 threads).
+Le code de départ tenait 11 576 particules sur la même machine.
+
+- Rapport (mesure avant, solution, mesure après pour chaque problème) : [Rapport/Rapport_Particules.pdf](Rapport/Rapport_Particules.pdf)
+- Trace Perfetto : [trace_particules.json](09_Particles_SFML/Resultats/trace_particules.json),
+  captures [perfetto_frame.png](09_Particles_SFML/Resultats/perfetto_frame.png) et [perfetto_sommets.png](09_Particles_SFML/Resultats/perfetto_sommets.png)
 
 
 ## Compiler et lancer
