@@ -3,84 +3,89 @@
 #include <algorithm>
 #include <cmath>
 
-void ParticleRenderer::BuildVertices(
-    const ParticleSimulation& _simulation,
-    ThreadPool& _pool,
-    sf::VertexArray& _vertices,
-    FrameProfile& _profile) const
+void ParticleRenderer::BuildVertices(const ParticleSimulation& _simulation, ThreadPool& _pool, sf::VertexArray& _vertices, FrameProfile& _profile) const
 {
-    ScopedZone _totalZone("BuildVertices");
-    StageScope _scope(_profile, "Sommets");
+	ScopedZone _totalZone("BuildVertices");
+	StageScope _scope(_profile, "Sommets");
 
-    const vector<Particle>& _particles = _simulation.GetParticles();
-    const float _radius = _simulation.GetSettings().radius;
-    const float _subDeltaTime = _simulation.GetLastSubDeltaTime();
+	const vector<Particle>& _particles = _simulation.GetParticles();
+	const SimulationSettings& _settings = _simulation.GetSettings();
+	const float _radius = _settings.radius;
+	const vector<sf::Vector2f>& _frameStart = _simulation.GetFrameStartPositions();
+	const float _deltaTime = _simulation.GetLastDeltaTime();
 
-    constexpr int BATCH_SIZE = 1024;
+	/* Le redimensionnement peut déplacer le tableau en mémoire : on le fait AVANT de lancer les lots */
+	_vertices.setPrimitiveType(sf::PrimitiveType::Triangles);
+	_vertices.resize(_particles.size() * verticesPerParticle);
+	if (_particles.empty())
+	{
+		return;
+	}
 
-    const int _count = static_cast<int>(_particles.size());
+	/*
+	* Les dégradés sont remplis ICI, sur un seul thread, avant les lots. Ensuite les lots ne font que les lire.
+	* 256 couleurs par matériau : c'est presque gratuit, et on ne calcule plus aucune couleur par particule.
+	*/
+	vector<ColorRamp> _ramps; // Un dégradé par ligne de la liste des matériaux
+	_ramps.reserve(_settings.materials.size());
+	for (const MaterialSettings& _material : _settings.materials)
+	{
+		_ramps.push_back(MakeRamp(_material));
+	}
+	const float _levelsPerSpeed = (colorLevels - 1) / _settings.colorSpeed;
 
-    // Prepare the vertex array before starting the workers.
-    _vertices.setPrimitiveType(sf::PrimitiveType::Triangles);
-    _vertices.resize(_particles.size() * 6);
+	/* Accès direct aux sommets : operator[] de SFML est un appel de fonction (dans sa DLL) à chaque sommet */
+	sf::Vertex* _output = &_vertices[0];
 
-    // Each batch writes to a separate section of the vertex array.
-    _pool.ParallelFor(
-        _count,
-        BATCH_SIZE,
-        [this, &_particles, &_vertices, _radius, _subDeltaTime]
-        (int, const int _begin, const int _end)
-        {
-            ScopedZone _batchZone("BuildVerticesBatch");
+	/* La particule i écrit dans les sommets 6i à 6i + 5 : chaque lot a sa propre zone, pas de verrou */
+	_pool.ParallelFor(static_cast<int>(_particles.size()), _settings.particleBatch, [&](int, const int _begin, const int _end)
+		{
+			ScopedZone _batchZone("BuildVerticesBatch");
+			for (int _index = _begin; _index < _end; ++_index)
+			{
+				const Particle& _particle = _particles[_index];
+				/*
+				* La vitesse VUE : le déplacement pendant la frame affichée (8 sous-pas), pas pendant le dernier sous-pas.
+				* Un grain coincé entre ses voisines peut faire un aller-retour de 0,6 px à chaque sous-pas (~300 px/s) :
+				* après un nombre pair de sous-pas il est revenu à sa place, l'image ne bouge pas. Mesurée sur un seul
+				* sous-pas, sa vitesse le colorait en orange : des grains qui « scintillent » dans un tas au repos.
+				* Pour un grain qui tombe ou qui roule, les deux mesures donnent la même vitesse.
+				*/
+				const sf::Vector2f _velocity = (_particle.position - _frameStart[_index]) / _deltaTime;
+				const float _speed = sqrt(_velocity.x * _velocity.x + _velocity.y * _velocity.y);
+				const int _level = static_cast<int>(min(_speed * _levelsPerSpeed, colorLevels - 1.0f));
+				const sf::Color _color = _ramps[_particle.material][_level];
 
-            for (int _index = _begin; _index < _end; ++_index)
-            {
-                const Particle& _particle = _particles[_index];
+				const float _left = _particle.position.x - _radius;
+				const float _right = _particle.position.x + _radius;
+				const float _top = _particle.position.y - _radius;
+				const float _bottom = _particle.position.y + _radius;
 
-                const sf::Vector2f _velocity =
-                    (_particle.position - _particle.previousPosition) / _subDeltaTime;
-
-                const float _speed = sqrt(
-                    _velocity.x * _velocity.x +
-                    _velocity.y * _velocity.y);
-
-                const sf::Color _color = SpeedColor(_speed, _particle.material);
-
-                // Calculate the particle rectangle.
-                const float _left = _particle.position.x - _radius;
-                const float _right = _particle.position.x + _radius;
-                const float _top = _particle.position.y - _radius;
-                const float _bottom = _particle.position.y + _radius;
-
-                // Calculate the vertex offset.
-                const size_t _offset = static_cast<size_t>(_index) * 6;
-
-                // First triangle.
-                _vertices[_offset + 0] = sf::Vertex{ { _left, _top }, _color };
-                _vertices[_offset + 1] = sf::Vertex{ { _right, _top }, _color };
-                _vertices[_offset + 2] = sf::Vertex{ { _right, _bottom }, _color };
-
-                // Second triangle.
-                _vertices[_offset + 3] = sf::Vertex{ { _left, _top }, _color };
-                _vertices[_offset + 4] = sf::Vertex{ { _right, _bottom }, _color };
-                _vertices[_offset + 5] = sf::Vertex{ { _left, _bottom }, _color };
-            }
-        });
+				sf::Vertex* _quad = _output + static_cast<size_t>(_index) * verticesPerParticle;
+				_quad[0] = sf::Vertex{ { _left, _top }, _color };
+				_quad[1] = sf::Vertex{ { _right, _top }, _color };
+				_quad[2] = sf::Vertex{ { _right, _bottom }, _color };
+				_quad[3] = sf::Vertex{ { _left, _top }, _color };
+				_quad[4] = sf::Vertex{ { _right, _bottom }, _color };
+				_quad[5] = sf::Vertex{ { _left, _bottom }, _color };
+			}
+		});
 }
 
-sf::Color ParticleRenderer::SpeedColor(
-    const float _speed,
-    const Material _material) const
+ParticleRenderer::ColorRamp ParticleRenderer::MakeRamp(const MaterialSettings& _material)
 {
-    const float _t = min(_speed / 500.0f, 1.0f);
-
-    return _material == Material::Goo
-        ? sf::Color(
-            static_cast<uint8_t>(80 + 175 * _t),
-            static_cast<uint8_t>(200 - 70 * _t),
-            static_cast<uint8_t>(110 - 50 * _t))
-        : sf::Color(
-            static_cast<uint8_t>(60 + 195 * _t),
-            static_cast<uint8_t>(150 - 20 * _t),
-            static_cast<uint8_t>(255 - 195 * _t));
+	const sf::Color& _rest = _material.restColor;
+	const sf::Color& _moving = _material.movingColor;
+	ColorRamp _ramp;
+	for (int _level = 0; _level < colorLevels; ++_level)
+	{
+		/* _t = 0 : au repos, _t = 1 : à pleine vitesse. Même mélange que l'ancien SpeedColor */
+		const float _t = static_cast<float>(_level) / (colorLevels - 1);
+		const auto _blend = [_t](const uint8_t _from, const uint8_t _to)
+			{
+				return static_cast<uint8_t>(_from + (_to - _from) * _t);
+			};
+		_ramp[_level] = sf::Color(_blend(_rest.r, _moving.r), _blend(_rest.g, _moving.g), _blend(_rest.b, _moving.b));
+	}
+	return _ramp;
 }

@@ -10,6 +10,7 @@
 #include "../Common/ThreadPool.h"
 #include "../Common/UniformGrid.h"
 #include "ContactStats.h"
+#include "ParallelGrid.h"
 #include "ParticleTypes.h"
 #include "TileColoring.h"
 #include "TurbulenceNoise.h"
@@ -22,7 +23,8 @@ using namespace std;
 * ============================================================
 *
 * Des dizaines de milliers de particules tombent dans une boîte et se poussent les unes les autres.
-* Deux matériaux : le SABLE, et la GLU (le premier quart des particules créées), dont les grains s'attirent à distance.
+* Plusieurs matériaux, décrits dans SimulationSettings::materials (par défaut : du SABLE, et de la GLU dont les grains
+* s'attirent à distance). Ajouter un matériau = ajouter une ligne dans cette liste.
 * Le code est propre, mais tout tourne sur UN thread : ça rame.
 * Votre travail : le rendre multithread (pool de threads, tâches), sans changer le résultat.
 *
@@ -30,7 +32,7 @@ using namespace std;
 *   1. Integration : la gravité, la turbulence et la souris déplacent chaque particule (intégration de Verlet)
 *   2. Grille      : on range les particules dans une grille, pour ne tester que les voisines
 *   3. Collisions  : deux particules qui se chevauchent sont écartées, puis on les garde dans la boîte
-*   4. Cohesion    : les grains de glu proches s'attirent
+*   4. Cohesion    : les grains proches d'un même matériau collant (la glu) s'attirent
 * Le dessin est fait par ParticleRenderer.
 */
 class ParticleSimulation
@@ -60,6 +62,21 @@ public:
 	float GetLastSubDeltaTime() const
 	{
 		return lastSubDeltaTime;
+	}
+
+	/*
+	* Pour la couleur : où était chaque particule au début de la dernière frame, et la durée de cette frame.
+	* (position - GetFrameStartPositions()[i]) / GetLastDeltaTime() = la vitesse VUE à l'écran.
+	* Toujours de la même taille que GetParticles() (Reset et AddParticles la tiennent à jour).
+	*/
+	const vector<sf::Vector2f>& GetFrameStartPositions() const
+	{
+		return frameStartPositions;
+	}
+
+	float GetLastDeltaTime() const
+	{
+		return lastDeltaTime;
 	}
 
 	string GetStatsLine() const
@@ -93,8 +110,10 @@ private:
 	uint64_t substepCounter = 0; // T1 : numéro du sous-pas depuis Reset, une des entrées du bruit de turbulence
 	vector<Particle> particles;
 	float lastSubDeltaTime = 1.0f / 480.0f;
+	float lastDeltaTime = 1.0f / 60.0f;
+	vector<sf::Vector2f> frameStartPositions; // Position de chaque particule au début de la dernière frame (pour la couleur)
 	ContactStats stats;
-	UniformGrid grid; // Taille de cellule = diamètre : deux particules en contact sont dans des cellules voisines
+	ParallelGrid grid; // Taille de cellule = diamètre : deux particules en contact sont dans des cellules voisines. T4 : construite en parallèle
 	vector<sf::Vector2f> slotPositions; // Les positions dans l'ordre de la grille, le temps des collisions
 
 	/*
@@ -107,8 +126,9 @@ private:
 		UniformGrid grid;
 		vector<sf::Vector2f> positions; // Copie compacte de leurs positions (contiguës : tient en cache)
 	};
-	CohesionGroup cohesionGroups[materialCount]; // cohesionGroups[static_cast<int>(Material::Goo)] = la glu
+	vector<CohesionGroup> cohesionGroups; // Un groupe par ligne de settings.materials (avec la liste par défaut, cohesionGroups[1] = la glu)
 
+	int MaterialCount() const { return static_cast<int>(settings.materials.size()); }
 	bool HasCohesion(const int _material) const { return settings.materials[_material].cohesionStrength > 0.0f; }
 	void ApplyMaterialCohesion(CohesionGroup& _group, const MaterialSettings& _material);
 
@@ -119,10 +139,8 @@ private:
 	* T1 : le pool qui exécute les boucles parallèles. 0 worker en mono : tout s'exécute sur le thread appelant.
 	* unique_ptr : un ThreadPool ne se copie pas et ne se déplace pas, on le recrée quand le nombre de threads change.
 	* Le pool est créé une seule fois par SetThreading, pas à chaque frame.
+	* T2 : il a threadCount - 1 workers, car le thread principal prend aussi des lots.
 	*/
 	unique_ptr<ThreadPool> pool = make_unique<ThreadPool>(0);
-
-	/* Tailles des lots. Elles ne dépendent PAS du nombre de threads : mono et multi coupent au même endroit */
-	static constexpr int integrateBatchSize = 2048; // Intégration
-	static constexpr int batchSize = 1024;          // Grille et collisions
+	/* Les tailles des lots sont dans les réglages : settings.integrateBatch, settings.particleBatch et settings.gridBatch */
 };
